@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { withAdmin, parseBody, logAudit } from "@/lib/api-helpers";
+import { revalidatePublicContent } from "@/lib/revalidate";
 
 export async function GET(req: NextRequest) {
   const locale = req.nextUrl.searchParams.get("locale");
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       },
     });
     await logAudit(prisma, { action: "CREATE", entity: "NavigationItem", entityId: item.id, after: item, metadata: { email } });
+    revalidatePublicContent();
     return item;
   });
 }

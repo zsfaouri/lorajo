@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+
+import { publicPathFor } from "@/lib/content-schema";
 
 interface PageItem {
   id: string;
@@ -243,6 +246,14 @@ export default function PagesListPage() {
         ))}
       </div>
 
+      <p className="mb-4 rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+        Open a page to edit its titles, paragraphs, buttons and photos. The header, the footer small print, the Join us form and other shared texts are in{" "}
+        <Link href="/admin/site-texts" className="font-medium underline">
+          Site texts
+        </Link>
+        .
+      </p>
+
       {/* Table */}
       {loading ? (
         <div className="text-sm text-gray-500 py-8 text-center">Loading...</div>
@@ -254,7 +265,7 @@ export default function PagesListPage() {
             <thead>
               <tr className="border-b border-gray-200 text-left">
                 <th className="py-3 px-2 font-medium text-gray-500">Title</th>
-                <th className="py-3 px-2 font-medium text-gray-500">Slug</th>
+                <th className="py-3 px-2 font-medium text-gray-500">Public address</th>
                 <th className="py-3 px-2 font-medium text-gray-500">Locale</th>
                 <th className="py-3 px-2 font-medium text-gray-500">Status</th>
                 <th className="py-3 px-2 font-medium text-gray-500">Sections</th>
@@ -273,7 +284,20 @@ export default function PagesListPage() {
                       {page.title}
                     </button>
                   </td>
-                  <td className="py-3 px-2 text-gray-600 font-mono text-xs">{page.slug}</td>
+                  <td className="py-3 px-2 text-gray-600 text-xs">
+                    {(() => {
+                      const target = publicPathFor(page.locale === "AR" ? "ar" : "en", page.slug);
+                      return (
+                        <>
+                          <span className="font-mono" dir="ltr">{target.path}</span>{" "}
+                          <a href={target.path} target="_blank" rel="noreferrer" className="font-medium text-blue-600 underline hover:text-blue-800">
+                            View
+                          </a>
+                          {target.note ? <span className="block text-gray-400">{target.note}</span> : null}
+                        </>
+                      );
+                    })()}
+                  </td>
                   <td className="py-3 px-2 text-gray-600">{page.locale}</td>
                   <td className="py-3 px-2">
                     <span
@@ -288,7 +312,13 @@ export default function PagesListPage() {
                   </td>
                   <td className="py-3 px-2 text-gray-600">{page.sectionCount}</td>
                   <td className="py-3 px-2 text-gray-500 text-xs">{formatDate(page.updatedAt)}</td>
-                  <td className="py-3 px-2">
+                  <td className="py-3 px-2 whitespace-nowrap">
+                    <button
+                      onClick={() => router.push(`/admin/pages/${page.id}`)}
+                      className="mr-3 text-blue-600 hover:text-blue-800 text-xs font-medium"
+                    >
+                      Edit
+                    </button>
                     <button
                       onClick={() => handleDelete(page.id, page.title)}
                       className="text-red-600 hover:text-red-800 text-xs font-medium"

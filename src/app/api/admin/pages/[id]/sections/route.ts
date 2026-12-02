@@ -1,5 +1,8 @@
 import { NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { withAdmin, parseBody } from "@/lib/api-helpers";
+import { pickNewSection } from "@/lib/page-editor";
+import { revalidatePublicContent } from "@/lib/revalidate";
 
 export async function GET(
   req: NextRequest,
@@ -21,17 +24,8 @@ export async function POST(
 ) {
   const { id } = await params;
   return withAdmin(async ({ prisma }) => {
-    const body = await parseBody<{
-      type: string;
-      variant: string;
-      content: any;
-      settings: any;
-      sortOrder?: number;
-      isVisible?: boolean;
-      spacing?: any;
-      background?: any;
-      alignment?: string;
-    }>(req);
+    // Only known fields, validated. Never the raw request body.
+    const body = pickNewSection(await parseBody<unknown>(req));
 
     let sortOrder = body.sortOrder;
     if (sortOrder === undefined) {
@@ -43,19 +37,19 @@ export async function POST(
       sortOrder = (last?.sortOrder ?? -1) + 1;
     }
 
-    return prisma.pageSection.create({
+    const section = await prisma.pageSection.create({
       data: {
         pageId: id,
         type: body.type,
         variant: body.variant,
-        content: body.content,
-        settings: body.settings,
+        content: body.content as Prisma.InputJsonValue,
+        settings: body.settings as Prisma.InputJsonValue,
         sortOrder,
-        isVisible: body.isVisible ?? true,
-        spacing: body.spacing,
-        background: body.background,
+        isVisible: body.isVisible,
         alignment: body.alignment,
       },
     });
+    revalidatePublicContent();
+    return section;
   });
 }

@@ -1,14 +1,31 @@
 import { NextRequest } from "next/server";
-import { withAdmin, parseBody } from "@/lib/api-helpers";
+import { withAdmin, parseBody, logAudit } from "@/lib/api-helpers";
+import { saveSection } from "@/lib/page-editor";
+import { revalidatePublicContent } from "@/lib/revalidate";
 
+/**
+ * Body: any of { patch: { content, settings } } (form fields, validated against the content
+ * schema and merged into the stored JSON), { rawContent, rawSettings } (Advanced JSON, replaces
+ * the object), variant, isVisible, alignment, spacing, background.
+ */
 export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id: string; sectionId: string }> },
 ) {
-  const { sectionId } = await params;
-  return withAdmin(async ({ prisma }) => {
-    const body = await parseBody<Record<string, any>>(req);
-    return prisma.pageSection.update({ where: { id: sectionId }, data: body });
+  const { id, sectionId } = await params;
+  return withAdmin(async ({ prisma, email }) => {
+    const body = await parseBody<unknown>(req);
+    const { section, before } = await saveSection(prisma, id, sectionId, body);
+    await logAudit(prisma, {
+      action: "UPDATE",
+      entity: "PageSection",
+      entityId: sectionId,
+      before: { content: before.content, settings: before.settings, variant: before.variant, isVisible: before.isVisible },
+      after: { content: section.content, settings: section.settings, variant: section.variant, isVisible: section.isVisible },
+      metadata: { email, pageId: id },
+    });
+    revalidatePublicContent();
+    return section;
   });
 }
 
@@ -18,7 +35,8 @@ export async function DELETE(
 ) {
   const { id, sectionId } = await params;
   return withAdmin(async ({ prisma }) => {
-    await prisma.pageSection.delete({ where: { id: sectionId } });
+    // deleteMany with the page id: a section of another page can not be deleted through this page.
+    await prisma.pageSection.deleteMany({ where: { id: sectionId, pageId: id } });
     const remaining = await prisma.pageSection.findMany({
       where: { pageId: id },
       orderBy: { sortOrder: "asc" },
@@ -29,6 +47,7 @@ export async function DELETE(
         prisma.pageSection.update({ where: { id: s.id }, data: { sortOrder: i } }),
       ),
     );
+    revalidatePublicContent();
     return { deleted: true };
   });
 }

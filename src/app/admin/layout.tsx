@@ -9,6 +9,7 @@ const sidebarItems = [
   { label: "Pages", href: "/admin/pages", icon: "☰" },
   { label: "Navigation", href: "/admin/navigation", icon: "≡" },
   { label: "Footer", href: "/admin/footer", icon: "⬓" },
+  { label: "Site texts", href: "/admin/site-texts", icon: "✎" },
   { label: "Members", href: "/admin/members", icon: "⚇" },
   { label: "Gallery", href: "/admin/gallery", icon: "▣" },
   { label: "Media", href: "/admin/media", icon: "⏤" },

@@ -2,6 +2,19 @@
 
 import { useEffect, useState, useCallback } from "react";
 
+import { FieldForm } from "@/components/admin/field-form";
+import { buildPatch, toFormValues, type FormValues } from "@/lib/content-form";
+import { FOOTER_LINKS_FIELD, SECTION_SCHEMAS, type FieldDef } from "@/lib/content-schema";
+
+const FOOTER_FIELDS: readonly FieldDef[] = SECTION_SCHEMAS.footer.fields;
+const FORM_FIELDS: readonly FieldDef[] = [...FOOTER_FIELDS, FOOTER_LINKS_FIELD];
+const FORM_DEFAULTS = toFormValues(FORM_FIELDS, {}, {});
+
+function formValuesFor(item: { content: unknown; links: unknown }): FormValues {
+  const content = item.content && typeof item.content === "object" && !Array.isArray(item.content) ? (item.content as Record<string, unknown>) : {};
+  return { ...toFormValues(FOOTER_FIELDS, content, {}), ...toFormValues([FOOTER_LINKS_FIELD], { links: item.links }, {}) };
+}
+
 type Locale = "EN" | "AR";
 
 interface FooterColumn {
@@ -31,17 +44,16 @@ export default function FooterPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
-  const [editLinks, setEditLinks] = useState("");
+  const [editInitial, setEditInitial] = useState<FormValues>({});
+  const [editValues, setEditValues] = useState<FormValues>({});
+  const [editResets, setEditResets] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [jsonError, setJsonError] = useState<string | null>(null);
 
   // Add form
   const [showAdd, setShowAdd] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newContent, setNewContent] = useState("{}");
-  const [newLinks, setNewLinks] = useState("[]");
   const [adding, setAdding] = useState(false);
-  const [addJsonError, setAddJsonError] = useState<string | null>(null);
 
   const addToast = useCallback((message: string, type: "success" | "error") => {
     const id = ++toastCounter;
@@ -73,7 +85,10 @@ export default function FooterPage() {
     setEditingId(item.id);
     setEditTitle(item.title);
     setEditContent(JSON.stringify(item.content, null, 2));
-    setEditLinks(JSON.stringify(item.links, null, 2));
+    const values = formValuesFor(item);
+    setEditInitial(values);
+    setEditValues(values);
+    setEditResets(new Set());
     setJsonError(null);
   }
 
@@ -81,39 +96,49 @@ export default function FooterPage() {
     setEditingId(null);
     setEditTitle("");
     setEditContent("");
-    setEditLinks("");
+    setEditInitial({});
+    setEditValues({});
+    setEditResets(new Set());
     setJsonError(null);
   }
 
+  /** Saves the form: only the fields that were changed are sent; the rest of the stored column is untouched. */
   async function saveEdit(id: string) {
-    let parsedContent: any;
-    let parsedLinks: any;
+    const patch = buildPatch(FOOTER_FIELDS, editInitial, editValues, editResets);
+    const linksChanged = JSON.stringify(editInitial.links) !== JSON.stringify(editValues.links);
+    await sendUpdate(id, { title: editTitle, patch, ...(linksChanged ? { links: editValues.links } : {}) });
+  }
+
+  /** Advanced (JSON): replaces the stored content of the column. */
+  async function saveRawContent(id: string) {
+    let parsedContent: unknown;
     try {
       parsedContent = JSON.parse(editContent);
     } catch {
-      setJsonError("Content is not valid JSON");
+      setJsonError("The content is not valid JSON");
       return;
     }
-    try {
-      parsedLinks = JSON.parse(editLinks);
-    } catch {
-      setJsonError("Links is not valid JSON");
-      return;
-    }
+    await sendUpdate(id, { title: editTitle, rawContent: parsedContent });
+  }
+
+  async function sendUpdate(id: string, body: Record<string, unknown>) {
     setJsonError(null);
     setSaving(true);
     try {
       const res = await fetch(`/api/admin/footer/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: editTitle, content: parsedContent, links: parsedLinks }),
+        body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("Failed to update");
-      addToast("Footer column updated", "success");
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(typeof data?.error === "string" ? data.error : "Failed to update footer column");
+      }
+      addToast("Footer saved. The site is updated.", "success");
       cancelEdit();
       await fetchItems();
-    } catch {
-      addToast("Failed to update footer column", "error");
+    } catch (caught) {
+      addToast(caught instanceof Error ? caught.message : "Failed to update footer column", "error");
     } finally {
       setSaving(false);
     }
@@ -133,33 +158,16 @@ export default function FooterPage() {
 
   async function addColumn() {
     if (!newTitle.trim()) return;
-    let parsedContent: any;
-    let parsedLinks: any;
-    try {
-      parsedContent = JSON.parse(newContent);
-    } catch {
-      setAddJsonError("Content is not valid JSON");
-      return;
-    }
-    try {
-      parsedLinks = JSON.parse(newLinks);
-    } catch {
-      setAddJsonError("Links is not valid JSON");
-      return;
-    }
-    setAddJsonError(null);
     setAdding(true);
     try {
       const res = await fetch("/api/admin/footer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locale, title: newTitle, content: parsedContent, links: parsedLinks }),
+        body: JSON.stringify({ locale, title: newTitle }),
       });
       if (!res.ok) throw new Error("Failed to create");
-      addToast("Footer column added", "success");
+      addToast("Footer column added. Press Edit to fill it in.", "success");
       setNewTitle("");
-      setNewContent("{}");
-      setNewLinks("[]");
       setShowAdd(false);
       await fetchItems();
     } catch {
@@ -174,7 +182,7 @@ export default function FooterPage() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Footer</h1>
         <button
-          onClick={() => { setShowAdd(!showAdd); setAddJsonError(null); }}
+          onClick={() => setShowAdd(!showAdd)}
           className="px-4 py-2 rounded text-sm font-medium bg-blue-600 text-white hover:bg-blue-700"
         >
           {showAdd ? "Cancel" : "Add Column"}
@@ -202,37 +210,19 @@ export default function FooterPage() {
       {showAdd && (
         <div className="bg-white rounded-lg shadow p-6 mb-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Add Footer Column</h2>
-          {addJsonError && (
-            <div className="bg-red-50 text-red-600 text-sm rounded-md p-3 mb-4">{addJsonError}</div>
-          )}
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
+              <label htmlFor="footer-new-title" className="block text-sm font-medium text-gray-700 mb-1">Title</label>
               <input
+                id="footer-new-title"
                 type="text"
+                dir="auto"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                placeholder="e.g. Quick Links"
+                placeholder="e.g. LORA"
               />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Content (JSON)</label>
-              <textarea
-                value={newContent}
-                onChange={(e) => setNewContent(e.target.value)}
-                rows={4}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Links (JSON)</label>
-              <textarea
-                value={newLinks}
-                onChange={(e) => setNewLinks(e.target.value)}
-                rows={4}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
-              />
+              <p className="mt-1 text-xs text-gray-500">The site shows the first column: its title is the large name in the footer. After adding, press Edit to fill in the texts.</p>
             </div>
           </div>
           <div className="mt-2 text-sm text-gray-500">Locale: {locale}</div>
@@ -245,7 +235,7 @@ export default function FooterPage() {
               {adding ? "Adding..." : "Add"}
             </button>
             <button
-              onClick={() => { setShowAdd(false); setNewTitle(""); setNewContent("{}"); setNewLinks("[]"); setAddJsonError(null); }}
+              onClick={() => { setShowAdd(false); setNewTitle(""); }}
               className="px-4 py-2 rounded text-sm font-medium bg-gray-200 text-gray-700"
             >
               Cancel
@@ -271,34 +261,55 @@ export default function FooterPage() {
                   {jsonError && (
                     <div className="bg-red-50 text-red-600 text-sm rounded-md p-3 mb-4">{jsonError}</div>
                   )}
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
+                      <label htmlFor="footer-edit-title" className="block text-sm font-medium text-gray-800 mb-1">Title (the large name in the footer)</label>
                       <input
+                        id="footer-edit-title"
                         type="text"
+                        dir="auto"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
                         className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                       />
                     </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Content (JSON)</label>
-                      <textarea
-                        value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
-                        rows={6}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Links (JSON)</label>
-                      <textarea
-                        value={editLinks}
-                        onChange={(e) => setEditLinks(e.target.value)}
-                        rows={6}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
-                      />
-                    </div>
+                    <FieldForm
+                      fields={FORM_FIELDS}
+                      values={editValues}
+                      defaults={FORM_DEFAULTS}
+                      resetKeys={editResets}
+                      idPrefix="footer"
+                      onChange={(key, value) => {
+                        setEditValues((prev) => ({ ...prev, [key]: value }));
+                        setEditResets((prev) => {
+                          const next = new Set(prev);
+                          next.delete(key);
+                          return next;
+                        });
+                      }}
+                      onReset={(key) => {
+                        setEditValues((prev) => ({ ...prev, [key]: FORM_DEFAULTS[key] }));
+                        if (key !== "links") setEditResets((prev) => new Set(prev).add(key));
+                      }}
+                    />
+                    <p className="text-xs text-gray-500">The copyright line and the icon descriptions are in Site texts, group Footer.</p>
+                    <details className="rounded border border-gray-200">
+                      <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-gray-500">Advanced (JSON)</summary>
+                      <div className="space-y-3 border-t border-gray-200 p-3">
+                        <label htmlFor="footer-edit-json" className="block text-xs font-medium text-gray-700">Content (JSON). For technical use: this replaces the stored content of the column.</label>
+                        <textarea
+                          id="footer-edit-json"
+                          dir="ltr"
+                          value={editContent}
+                          onChange={(e) => setEditContent(e.target.value)}
+                          rows={6}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-mono"
+                        />
+                        <button onClick={() => saveRawContent(item.id)} disabled={saving} className="px-3 py-1.5 rounded text-xs font-medium border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                          Save JSON
+                        </button>
+                      </div>
+                    </details>
                   </div>
                   <div className="mt-4 flex gap-2">
                     <button
