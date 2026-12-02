@@ -9,7 +9,7 @@ import { api, dangerBtn, inputClass, primaryBtn, secondaryBtn, smallBtn, type In
 
 const SAMPLE_LINK = "https://example.org/rsvp/xxxxxxxxxxxxxxxxxxxxxxxx";
 // The two answer links first: the default messages offer both choices.
-const PLACEHOLDER_ORDER = ["attending_link", "not_attending_link", ...PLACEHOLDERS.filter((p) => p !== "attending_link" && p !== "not_attending_link")] as const;
+const PLACEHOLDER_ORDER = ["name", "event", "date", "time", "location", "link", "attending_link", "not_attending_link", ...PLACEHOLDERS.filter((p) => !["name", "event", "date", "time", "location", "link", "attending_link", "not_attending_link"].includes(p))] as const;
 
 export function TemplatePanel({ event, templates, onChange, notify }: { event: InviteEventRow; templates: TemplateRow[]; onChange: () => void; notify: (m: string) => void }) {
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
@@ -128,7 +128,9 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
     name: draft.language === "AR" ? "أحمد" : "Ahmad",
     event: v.event,
     date: v.date,
+    time: v.time,
     location: v.location,
+    link: SAMPLE_LINK,
     rsvp_link: SAMPLE_LINK,
     attending_link: `${SAMPLE_LINK}?response=YES`,
     not_attending_link: `${SAMPLE_LINK}?response=NO`,
@@ -190,7 +192,7 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
             Put both in the message so the guest can choose. {"{{rsvp_link}}"} opens the page with the two buttons and records nothing by itself.
           </p>
 
-          <CardEditor templateId={editingId === "new" ? null : editingId} language={draft.language} value={card} onChange={setCard} />
+          <CardEditor templateId={editingId === "new" ? null : editingId} eventId={event.id} language={draft.language} value={card} onChange={setCard} />
 
           {editingId !== "new" && current && !card.cardEnabled && (
             <div className="border border-gray-100 rounded p-3 bg-gray-50">

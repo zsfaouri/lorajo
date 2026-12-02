@@ -5,12 +5,25 @@ import {
   buildWhatsAppUrl,
   eventValuesFor,
   formatEventDate,
+  formatEventTime,
   fromAmmanInputValue,
   renderTemplate,
+  templateValuesFor,
   toAmmanInputValue,
 } from "@/lib/invite-template";
 
-const values = { name: "Ahmad", event: "Spring Gathering", date: "Friday", location: "Luweibdeh", rsvp_link: "https://lorajo.org/rsvp/abc", attending_link: "https://lorajo.org/rsvp/abc?response=YES", not_attending_link: "https://lorajo.org/rsvp/abc?response=NO", phone: "962791234567" };
+const values = {
+  name: "Ahmad",
+  event: "Spring Gathering",
+  date: "Friday",
+  time: "6:00 pm",
+  location: "Luweibdeh",
+  link: "https://lorajo.org/rsvp/abc",
+  rsvp_link: "https://lorajo.org/rsvp/abc",
+  attending_link: "https://lorajo.org/rsvp/abc?response=YES",
+  not_attending_link: "https://lorajo.org/rsvp/abc?response=NO",
+  phone: "962791234567",
+};
 
 describe("renderTemplate", () => {
   it("fills every placeholder, with optional spaces", () => {
@@ -24,17 +37,24 @@ describe("renderTemplate", () => {
   it("leaves unknown placeholders alone", () => {
     expect(renderTemplate("{{unknown}} {{name}}", values)).toBe("{{unknown}} Ahmad");
   });
-  it("built-in templates offer both answers, in that order, and contain no em dash", () => {
+  it("built-in templates: greeting, event, date, time, location, link, both answers in that order, no em dash", () => {
     for (const body of Object.values(FALLBACK_TEMPLATES)) {
-      for (const p of ["name", "event", "date", "location", "attending_link", "not_attending_link"]) expect(body).toContain(`{{${p}}}`);
-      expect(body.indexOf("{{attending_link}}")).toBeLessThan(body.indexOf("{{not_attending_link}}"));
+      for (const p of ["name", "event", "date", "time", "location", "link", "attending_link", "not_attending_link"]) expect(body).toContain(`{{${p}}}`);
+      const order = ["{{name}}", "{{event}}", "{{date}}", "{{time}}", "{{location}}", "{{link}}", "{{attending_link}}", "{{not_attending_link}}"].map((p) => body.indexOf(p));
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
       expect(body).not.toContain(String.fromCharCode(0x2014));
     }
-    expect(FALLBACK_TEMPLATES.EN).toContain("To reply, tap one link:\nAttending: {{attending_link}}\nNot attending: {{not_attending_link}}");
-    expect(FALLBACK_TEMPLATES.AR).toContain("للرد اضغط على أحد الرابطين:\nسأحضر: {{attending_link}}\nأعتذر عن الحضور: {{not_attending_link}}");
+    expect(FALLBACK_TEMPLATES.EN).toContain("You are invited to {{event}}.");
+    expect(FALLBACK_TEMPLATES.EN).toContain("Date: {{date}}\nTime: {{time}}\nLocation: {{location}}\n\nOpen your invitation:\n{{link}}");
+    expect(FALLBACK_TEMPLATES.EN).toContain("Attending: {{attending_link}}\nNot attending: {{not_attending_link}}");
+    expect(FALLBACK_TEMPLATES.AR).toContain("التاريخ: {{date}}\nالوقت: {{time}}\nالمكان: {{location}}\n\nافتحوا دعوتكم:\n{{link}}");
+    expect(FALLBACK_TEMPLATES.AR).toContain("سأحضر: {{attending_link}}\nأعتذر عن الحضور: {{not_attending_link}}");
   });
-  it("renders both answer links from the built-in templates", () => {
+  it("renders {{time}} and {{link}} (alias of rsvp_link) and both answer links from the built-in templates", () => {
+    expect(renderTemplate("{{time}} | {{link}} | {{rsvp_link}}", values)).toBe("6:00 pm | https://lorajo.org/rsvp/abc | https://lorajo.org/rsvp/abc");
     const en = renderTemplate(FALLBACK_TEMPLATES.EN, values);
+    expect(en).toContain("Time: 6:00 pm");
+    expect(en).toContain("Open your invitation:\nhttps://lorajo.org/rsvp/abc");
     expect(en).toContain("Attending: https://lorajo.org/rsvp/abc?response=YES");
     expect(en).toContain("Not attending: https://lorajo.org/rsvp/abc?response=NO");
     expect(en).not.toContain("{{");
@@ -69,10 +89,23 @@ describe("event date helpers", () => {
     expect(toAmmanInputValue(iso)).toBe("2026-12-20T18:30");
     expect(fromAmmanInputValue("garbage")).toBeNull();
   });
-  it("formats in both languages", () => {
-    expect(formatEventDate("2026-12-20T15:30:00.000Z", "EN")).toMatch(/20 December 2026/);
-    expect(formatEventDate("2026-12-20T15:30:00.000Z", "AR")).toMatch(/2026/);
+  it("formats the date (without the time) and the time (12 hour, Amman) in both languages", () => {
+    expect(formatEventDate("2026-12-20T15:30:00.000Z", "EN")).toBe("Sunday, 20 December 2026");
+    expect(formatEventDate("2026-12-20T15:30:00.000Z", "AR")).toMatch(/^الأحد، 20 .+ 2026$/);
     expect(formatEventDate(null, "EN")).toBe("");
+    expect(formatEventTime("2026-12-20T15:30:00.000Z", "EN")).toBe("6:30 pm");
+    expect(formatEventTime("2026-12-20T15:30:00.000Z", "AR")).toBe("6:30 م");
+    expect(formatEventTime("2026-12-20T06:05:00.000Z", "EN")).toBe("9:05 am");
+    expect(formatEventTime("2026-12-20T06:05:00.000Z", "AR")).toBe("9:05 ص");
+    expect(formatEventTime(null, "AR")).toBe("");
+  });
+  it("templateValuesFor fills time and link for a guest", () => {
+    const v = templateValuesFor({ name: "Lina", phone: null, token: "tok", language: "EN" }, { title: "Walk", titleAr: "", startsAt: "2026-12-20T15:30:00.000Z", location: "Amman", locationAr: "" }, "https://lorajo.org/");
+    expect(v.link).toBe("https://lorajo.org/rsvp/tok");
+    expect(v.rsvp_link).toBe(v.link);
+    expect(v.time).toBe("6:30 pm");
+    expect(v.date).toBe("Sunday, 20 December 2026");
+    expect(v.phone).toBe("");
   });
   it("uses Arabic wording when present and falls back to English", () => {
     const ev = { title: "Gathering", titleAr: "لقاء", startsAt: null, location: "Amman", locationAr: "" };

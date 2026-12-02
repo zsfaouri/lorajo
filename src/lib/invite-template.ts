@@ -1,6 +1,7 @@
+import { cardDate, cardTime } from "@/lib/invite-card-text";
 import type { LanguageValue } from "@/lib/invite-types";
 
-export const PLACEHOLDERS = ["name", "event", "date", "location", "rsvp_link", "attending_link", "not_attending_link", "phone"] as const;
+export const PLACEHOLDERS = ["name", "event", "date", "time", "location", "link", "rsvp_link", "attending_link", "not_attending_link", "phone"] as const;
 export type PlaceholderName = (typeof PLACEHOLDERS)[number];
 
 const PLACEHOLDER_RE = new RegExp(`\\{\\{\\s*(${PLACEHOLDERS.join("|")})\\s*\\}\\}`, "g");
@@ -16,7 +17,8 @@ export function renderTemplate(body: string, values: Record<PlaceholderName, str
 
 /**
  * Values for every placeholder of one guest. `base` is the public site URL
- * without a trailing slash. attending_link and not_attending_link open the
+ * without a trailing slash. link (alias of rsvp_link) opens the guest's
+ * invitation page. attending_link and not_attending_link open the
  * RSVP page with the answer in the query string; the page records it in the
  * browser once loaded (one tap in WhatsApp) and the guest can still change it.
  * rsvp_link opens the page with both buttons and records nothing by itself.
@@ -32,7 +34,9 @@ export function templateValuesFor(
     name: invitee.name,
     event: v.event,
     date: v.date,
+    time: v.time,
     location: v.location,
+    link,
     rsvp_link: link,
     attending_link: `${link}?response=YES`,
     not_attending_link: `${link}?response=NO`,
@@ -49,19 +53,14 @@ export function buildWhatsAppUrl(phoneDigits: string | null | undefined, text: s
 /** Jordan has no daylight saving time since 2022, so the offset is fixed. */
 export const AMMAN_OFFSET = "+03:00";
 
+/** Date only, in the guest's language and Amman time: "Saturday, 14 March 2026" / "السبت، 14 آذار 2026". The time is {{time}}. */
 export function formatEventDate(date: Date | string | null | undefined, language: LanguageValue): string {
-  if (!date) return "";
-  const d = typeof date === "string" ? new Date(date) : date;
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat(language === "AR" ? "ar-JO-u-nu-latn" : "en-GB", {
-    timeZone: "Asia/Amman",
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(d);
+  return cardDate(date, language);
+}
+
+/** Time only, 12 hour clock in Amman time: "6:00 pm" / "6:00 م". */
+export function formatEventTime(date: Date | string | null | undefined, language: LanguageValue): string {
+  return cardTime(date, language);
 }
 
 /** Value for <input type="datetime-local"> in Amman time. */
@@ -95,20 +94,32 @@ export type EventTextSource = {
   startsAt: Date | string | null;
   location: string;
   locationAr: string;
+  /** Optional extra line (dress code, contact number). Older callers may omit it. */
+  details?: string;
+  detailsAr?: string;
 };
 
 /** Picks the event wording for the guest's language (Arabic falls back to English). */
 export function eventValuesFor(event: EventTextSource, language: LanguageValue) {
   const ar = language === "AR";
+  const pick = (en: string, arText: string | undefined) => (ar && (arText ?? "").trim() ? (arText as string) : en).trim();
   return {
-    event: (ar && event.titleAr.trim() ? event.titleAr : event.title).trim(),
+    event: pick(event.title, event.titleAr),
     date: formatEventDate(event.startsAt, language),
-    location: (ar && event.locationAr.trim() ? event.locationAr : event.location).trim(),
+    time: formatEventTime(event.startsAt, language),
+    location: pick(event.location, event.locationAr),
+    details: pick(event.details ?? "", event.detailsAr),
   };
 }
 
 /** Used when the database has no template for a language. */
 export const FALLBACK_TEMPLATES: Record<LanguageValue, string> = {
+  EN: "Dear {{name}},\n\nYou are invited to {{event}}.\n\nDate: {{date}}\nTime: {{time}}\nLocation: {{location}}\n\nOpen your invitation:\n{{link}}\n\nAttending: {{attending_link}}\nNot attending: {{not_attending_link}}\n\nWith kind regards,\nLuweibdeh Old Residents Association (L.O.R.A)",
+  AR: "عزيزي/عزيزتي {{name}}،\n\nيسرنا دعوتكم إلى {{event}}.\n\nالتاريخ: {{date}}\nالوقت: {{time}}\nالمكان: {{location}}\n\nافتحوا دعوتكم:\n{{link}}\n\nسأحضر: {{attending_link}}\nأعتذر عن الحضور: {{not_attending_link}}\n\nمع خالص التقدير،\nجمعية سكان جبل اللويبدة القدامى (لورا)",
+};
+
+/** The Part 4 wording of the two seeded defaults; Part 5 of invitations.sql rewrites a default only while its body still equals this. */
+export const PART4_TEMPLATES: Record<LanguageValue, string> = {
   EN: "Dear {{name}},\n\nThe Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}}.\n\nDate: {{date}}\nLocation: {{location}}\n\nTo reply, tap one link:\nAttending: {{attending_link}}\nNot attending: {{not_attending_link}}\n\nWith kind regards,\nL.O.R.A",
   AR: "عزيزي/عزيزتي {{name}}،\n\nيسر جمعية سكان جبل اللويبدة القدامى (لورا) أن تدعوكم لحضور {{event}}.\n\nالتاريخ: {{date}}\nالمكان: {{location}}\n\nللرد اضغط على أحد الرابطين:\nسأحضر: {{attending_link}}\nأعتذر عن الحضور: {{not_attending_link}}\n\nمع خالص التقدير،\nجمعية سكان جبل اللويبدة القدامى (لورا)",
 };

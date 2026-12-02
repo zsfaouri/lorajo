@@ -1,7 +1,8 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { ApiError } from "@/lib/api-helpers";
-import { parseCardConfig, type CardConfig } from "@/lib/invite-card-config";
+import { DEFAULT_CARD_CONFIG, parseCardConfig, resolveCardImage, type CardConfig } from "@/lib/invite-card-config";
+import type { EventCardText } from "@/lib/invite-card-text";
 import { loadTemplateMedia, type LoadedMedia, type TemplateMediaRef } from "@/lib/invite-media";
 import { safeProviderError } from "@/lib/invite-redact";
 import { THROTTLE_MS, type InviteSender, type OutgoingMedia } from "@/lib/invite-sender";
@@ -118,12 +119,12 @@ export type SendDeps = {
   budgetMs?: number;
 };
 
-export type CardRenderArgs = { imageSource: string; name: string; language: LanguageValue; config: CardConfig };
+export type CardRenderArgs = { imageSource: string; name: string; language: LanguageValue; config: CardConfig; event: EventCardText };
 
 async function defaultRenderCard(args: CardRenderArgs): Promise<OutgoingMedia> {
   // Loaded on demand so the send module stays free of native code until a card is needed.
   const { renderInviteCard } = await import("@/lib/invite-card");
-  const card = await renderInviteCard({ imageSource: args.imageSource, name: args.name, language: args.language, config: args.config, format: "jpeg" });
+  const card = await renderInviteCard({ imageSource: args.imageSource, name: args.name, language: args.language, config: args.config, event: args.event, format: "jpeg" });
   return { bytes: card.bytes, mimeType: card.mimeType, name: "invitation.jpg" };
 }
 
@@ -144,7 +145,10 @@ export async function sendMessages(prisma: PrismaClient, eventId: string, messag
   const cap = maxBatchFor(deps.provider, budget);
   if (messageIds.length > cap) throw new ApiError(400, `At most ${cap} messages can be sent per request. Send in smaller batches.`);
 
-  const event = await prisma.inviteEvent.findUnique({ where: { id: eventId }, select: { id: true, title: true, titleAr: true, startsAt: true, location: true, locationAr: true, status: true } });
+  const event = await prisma.inviteEvent.findUnique({
+    where: { id: eventId },
+    select: { id: true, title: true, titleAr: true, startsAt: true, location: true, locationAr: true, details: true, detailsAr: true, cardImage: true, status: true },
+  });
   if (!event) throw new ApiError(404, "Not found");
   if (event.status !== "OPEN") throw new ApiError(409, "Set the event to Open before sending. Guests cannot answer a draft or closed event.");
 
@@ -211,10 +215,17 @@ export async function sendMessages(prisma: PrismaClient, eventId: string, messag
       try {
         if (!phone) throw new Error("Guest has no phone number");
         let media: OutgoingMedia | null = template ? (mediaByTemplate.get(template.id) ?? null) : null;
-        if (template?.cardEnabled) {
-          // The guest's own card is the image; a render failure fails this message only.
+        if (!template || template.cardEnabled) {
+          // The guest's own card is the image (also with the built-in wording when no template exists);
+          // the event may override the background. A render failure fails this message only.
           try {
-            media = await renderCard({ imageSource: template.cardImageUrl, name: m.invitee.name, language: m.invitee.language, config: parseCardConfig(template.cardConfig) });
+            media = await renderCard({
+              imageSource: resolveCardImage(event.cardImage, template?.cardImageUrl),
+              name: m.invitee.name,
+              language: m.invitee.language,
+              config: template ? parseCardConfig(template.cardConfig) : { ...DEFAULT_CARD_CONFIG },
+              event,
+            });
           } catch (err) {
             throw new Error(`The personalised card could not be rendered: ${safeProviderError(err, deps.secrets, "unknown error")}`);
           }

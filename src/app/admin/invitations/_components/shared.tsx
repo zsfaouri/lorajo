@@ -18,6 +18,10 @@ export type InviteEventRow = {
   locationAr: string;
   description: string;
   descriptionAr: string;
+  details: string;
+  detailsAr: string;
+  /** '' = follow the template; builtin:street, builtin:imshi or an image URL / Drive id. */
+  cardImage: string;
   status: EventStatus;
   stats: EventStats;
 };

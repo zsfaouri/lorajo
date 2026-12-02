@@ -17,7 +17,8 @@ function notFound(status = 404, message = "Not found") {
 }
 
 /**
- * Public personalised card: the poster with this guest's name, as JPEG. The
+ * Public personalised card: the design with this guest's name and the event
+ * details, as JPEG (what WhatsApp receives). The
  * unguessable per-guest token is the credential (same model as /rsvp/[token]).
  * Unknown, malformed and draft-event tokens all give the same generic 404.
  */
@@ -33,15 +34,17 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
   try {
     const invitee = await prisma.invitee.findUnique({
       where: { token },
-      select: { name: true, language: true, event: { select: { status: true } } },
+      select: {
+        name: true,
+        language: true,
+        event: { select: { status: true, title: true, titleAr: true, startsAt: true, location: true, locationAr: true, details: true, detailsAr: true, cardImage: true } },
+      },
     });
     if (!invitee || invitee.event.status === "DRAFT") return notFound();
     if (!rateLimit(`card:tok:${token}`, 20, 10 * 60_000)) return notFound(429, "Too many requests. Please try again shortly.");
 
-    const source = await cardSourceFor(prisma, invitee.language);
-    if (!source) return notFound();
-
-    const card = await renderInviteCard({ imageSource: source.imageSource, name: invitee.name, language: invitee.language, config: source.config, format: "jpeg" });
+    const source = await cardSourceFor(prisma, invitee.language, invitee.event);
+    const card = await renderInviteCard({ imageSource: source.imageSource, name: invitee.name, language: invitee.language, config: source.config, event: invitee.event, format: "jpeg" });
     return new Response(new Uint8Array(card.bytes), {
       headers: {
         "Content-Type": card.mimeType,

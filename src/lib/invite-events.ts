@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api-helpers";
 import { parseDateInput, parseStatus, str } from "@/lib/invite-api";
+import { parseCardImageSource } from "@/lib/invite-templates";
 
 /** Explicit field picking for InviteEvent. Never pass the raw body to Prisma. */
 export function pickEventData(body: Record<string, unknown>, mode: "create" | "update") {
@@ -12,6 +13,9 @@ export function pickEventData(body: Record<string, unknown>, mode: "create" | "u
     locationAr?: string;
     description?: string;
     descriptionAr?: string;
+    details?: string;
+    detailsAr?: string;
+    cardImage?: string;
     status?: "DRAFT" | "OPEN" | "CLOSED";
   } = {};
 
@@ -27,6 +31,11 @@ export function pickEventData(body: Record<string, unknown>, mode: "create" | "u
   if (description !== undefined) data.description = description;
   const descriptionAr = str(body, "descriptionAr", { max: 2000, label: "Arabic description" });
   if (descriptionAr !== undefined) data.descriptionAr = descriptionAr;
+  const details = str(body, "details", { max: 300, label: "Details" });
+  if (details !== undefined) data.details = details;
+  const detailsAr = str(body, "detailsAr", { max: 300, label: "Arabic details" });
+  if (detailsAr !== undefined) data.detailsAr = detailsAr;
+  if ("cardImage" in body) data.cardImage = parseCardImageSource(body.cardImage);
   if ("startsAt" in body) data.startsAt = parseDateInput(body.startsAt, "Start date");
   if ("status" in body) data.status = parseStatus(body.status);
 

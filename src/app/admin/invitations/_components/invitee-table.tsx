@@ -1,17 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { SendPanel } from "./send-panel";
-import { api, formatDateTime, inputClass, messageChip, primaryBtn, secondaryBtn, smallBtn, statusBadge, type Channel, type InviteEventRow, type InviteeRow, type Language, type Rsvp, type TemplateRow } from "./shared";
+import { SendBar } from "./send-panel";
+import { api, formatDateTime, inputClass, messageChip, primaryBtn, secondaryBtn, smallBtn, statusBadge, type Channel, type InviteEventRow, type InviteeRow, type Language, type ProviderStatusRow, type Rsvp } from "./shared";
 import { InviteeForm } from "./invitee-form";
 
-type RenderResult = { message: string; rsvpLink: string; waUrl: string | null; hasPhone: boolean };
+type RenderResult = { message: string; rsvpLink: string; attendingLink: string; notAttendingLink: string; waUrl: string | null; hasPhone: boolean; cardUrl: string | null };
 
 export function InviteeTable({
   event,
   invitees,
-  templates,
+  whatsapp,
+  onCheckWhatsApp,
   rsvpFilter,
   onRsvpFilterChange,
   onChange,
@@ -19,7 +20,8 @@ export function InviteeTable({
 }: {
   event: InviteEventRow;
   invitees: InviteeRow[];
-  templates: TemplateRow[];
+  whatsapp: ProviderStatusRow | null;
+  onCheckWhatsApp: () => Promise<void>;
   /** Owned by the page so the stat cards can set it. */
   rsvpFilter: "ALL" | Rsvp;
   onRsvpFilterChange: (f: "ALL" | Rsvp) => void;
@@ -28,16 +30,16 @@ export function InviteeTable({
 }) {
   const [search, setSearch] = useState("");
   const [langFilter, setLangFilter] = useState<"ALL" | Language>("ALL");
-  const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT" | "FAILED">("ALL");
+  const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT" | "FAILED" | "READY">("ALL");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [tpl, setTpl] = useState<Record<Language, string>>({ EN: "", AR: "" });
   const [awaitingSent, setAwaitingSent] = useState<InviteeRow | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkVia, setBulkVia] = useState<Channel>("WHATSAPP");
   const [bulkPhrase, setBulkPhrase] = useState("");
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ guest: InviteeRow; data: RenderResult | null } | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -47,14 +49,13 @@ export function InviteeTable({
       if (sentFilter === "SENT" && !i.sentAt) return false;
       if (sentFilter === "NOT_SENT" && i.sentAt) return false;
       if (sentFilter === "FAILED" && i.message?.status !== "FAILED") return false;
+      if (sentFilter === "READY" && i.message?.status !== "READY") return false;
       if (q && !`${i.name} ${i.phone ?? ""} ${i.email ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [invitees, search, rsvpFilter, langFilter, sentFilter]);
 
-  const templateFor = (lang: Language) => tpl[lang] || undefined;
-  const renderUrl = (i: InviteeRow) =>
-    `/api/admin/invitations/render-message?inviteeId=${encodeURIComponent(i.id)}${templateFor(i.language) ? `&templateId=${encodeURIComponent(templateFor(i.language)!)}` : ""}`;
+  const renderUrl = (i: InviteeRow) => `/api/admin/invitations/render-message?inviteeId=${encodeURIComponent(i.id)}`;
 
   async function openWhatsApp(i: InviteeRow) {
     // Open the tab synchronously so popup blockers allow it, then point it at wa.me.
@@ -76,33 +77,30 @@ export function InviteeTable({
     }
   }
 
-  async function copyMessage(i: InviteeRow) {
+  async function openPreview(i: InviteeRow) {
+    setPreview({ guest: i, data: null });
     try {
-      const r = await api<RenderResult>(renderUrl(i));
-      await navigator.clipboard.writeText(r.message);
-      notify("Message copied");
-    } catch {
-      notify("Could not copy the message");
+      setPreview({ guest: i, data: await api<RenderResult>(renderUrl(i)) });
+    } catch (err) {
+      setPreview(null);
+      notify(err instanceof Error ? err.message : "Could not prepare the preview");
     }
   }
 
-  const cardOn = templates.some((t) => t.cardEnabled);
+  // Escape closes the drawer.
+  useEffect(() => {
+    if (!preview) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPreview(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [preview]);
 
-  async function copyCardLink(i: InviteeRow) {
+  async function copy(text: string, what: string) {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/api/invite-card/${i.token}`);
-      notify("Card link copied");
+      await navigator.clipboard.writeText(text);
+      notify(`${what} copied`);
     } catch {
-      notify("Could not copy the card link");
-    }
-  }
-
-  async function copyLink(i: InviteeRow) {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/rsvp/${i.token}`);
-      notify("Link copied");
-    } catch {
-      notify("Could not copy the link");
+      notify(`Could not copy the ${what.toLowerCase()}`);
     }
   }
 
@@ -154,11 +152,12 @@ export function InviteeTable({
       return next;
     });
   }
+  const selectNotSent = () => setSelected(new Set(invitees.filter((i) => i.phone && !i.sentAt && i.message?.status !== "SENT").map((i) => i.id)));
 
-  const tplOptions = (lang: Language) => templates.filter((t) => t.language === lang);
+  const cardHref = (i: InviteeRow, format: "png" | "jpg") => `/api/admin/invitations/events/${event.id}/invitees/${i.id}/card${format === "jpg" ? "?format=jpg" : ""}`;
 
   return (
-    <div className="bg-white rounded-lg shadow p-4">
+    <div className="bg-white rounded-lg shadow p-4 relative" id="guests">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <h2 className="text-lg font-semibold text-gray-900">Guests ({invitees.length})</h2>
         <div className="flex flex-wrap gap-2">
@@ -178,23 +177,11 @@ export function InviteeTable({
             <option value="PENDING">No response</option>
           </select>
           <a href={`/api/admin/invitations/events/${event.id}/backup`} className={secondaryBtn} title="Full JSON copy of this event, its guests and messages">Backup (JSON)</a>
-          <button onClick={() => setBulkOpen((v) => !v)} disabled={selected.size === 0} className={secondaryBtn} title="Only records that you already sent the invitation yourself">
+          <button onClick={() => setBulkOpen((v) => !v)} disabled={selected.size === 0} className={secondaryBtn} title="Only records that you already sent the invitation yourself (outside this page)">
             Mark selected as sent ({selected.size})
           </button>
         </div>
       </div>
-
-      <SendPanel
-        eventId={event.id}
-        eventOpen={event.status === "OPEN"}
-        selected={Array.from(selected)}
-        invitees={invitees}
-        failedCount={invitees.filter((i) => i.message?.status === "FAILED").length}
-        cardOn={cardOn}
-        onChange={onChange}
-        notify={notify}
-        onDone={() => setSelected(new Set())}
-      />
 
       {adding && (
         <div className="border border-gray-100 rounded p-3 mb-3 bg-gray-50">
@@ -230,7 +217,7 @@ export function InviteeTable({
         </div>
       )}
 
-      <div className="grid gap-2 md:grid-cols-6 mb-3">
+      <div className="grid gap-2 md:grid-cols-6 mb-2">
         <input className={`${inputClass} md:col-span-2`} placeholder="Search name, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select className={inputClass} value={rsvpFilter} onChange={(e) => onRsvpFilterChange(e.target.value as "ALL" | Rsvp)} aria-label="RSVP filter">
           <option value="ALL">All RSVPs</option>
@@ -238,35 +225,27 @@ export function InviteeTable({
           <option value="YES">Attending</option>
           <option value="NO">Not attending</option>
         </select>
-        <select className={inputClass} value={langFilter} onChange={(e) => setLangFilter(e.target.value as "ALL" | Language)}>
+        <select className={inputClass} value={langFilter} onChange={(e) => setLangFilter(e.target.value as "ALL" | Language)} aria-label="Language filter">
           <option value="ALL">All languages</option>
           <option value="EN">English</option>
           <option value="AR">Arabic</option>
         </select>
-        <select className={inputClass} value={sentFilter} onChange={(e) => setSentFilter(e.target.value as "ALL" | "SENT" | "NOT_SENT" | "FAILED")}>
+        <select className={inputClass} value={sentFilter} onChange={(e) => setSentFilter(e.target.value as typeof sentFilter)} aria-label="Sent filter">
           <option value="ALL">Sent and not sent</option>
-          <option value="SENT">Sent</option>
           <option value="NOT_SENT">Not sent</option>
+          <option value="READY">Ready</option>
+          <option value="SENT">Sent</option>
           <option value="FAILED">Send failed</option>
         </select>
+        <div className="flex gap-2 items-center text-xs">
+          <button type="button" className={smallBtn} onClick={toggleAll}>{allVisibleSelected ? "Clear visible" : "Select all visible"}</button>
+          <button type="button" className={smallBtn} onClick={selectNotSent} title="Everyone with a phone number who has not been sent the invitation yet">Select not sent</button>
+        </div>
       </div>
-
-      <div className="grid gap-2 md:grid-cols-2 mb-3 text-sm text-gray-700">
-        {(["EN", "AR"] as const).map((lang) => (
-          <label key={lang} className="flex items-center gap-2">
-            <span className="whitespace-nowrap">{lang === "EN" ? "English template" : "Arabic template"}</span>
-            <select className={inputClass} value={tpl[lang]} onChange={(e) => setTpl({ ...tpl, [lang]: e.target.value })}>
-              <option value="">Active {lang} template</option>
-              {tplOptions(lang).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-          </label>
-        ))}
-      </div>
+      <p className="text-xs text-gray-500 mb-2">{selected.size} selected. Tick guests, then use the send bar at the bottom.</p>
 
       {filtered.length === 0 ? (
-        <div className="text-center py-8 text-gray-500">{invitees.length === 0 ? "No guests yet. Add a person or import a list." : "No guests match the filters."}</div>
+        <div className="text-center py-8 text-gray-500">{invitees.length === 0 ? "No guests yet. Add a person or import a list below." : "No guests match the filters."}</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -287,7 +266,7 @@ export function InviteeTable({
                     </td>
                   </tr>
                 ) : (
-                  <tr key={i.id} className="border-b border-gray-100 hover:bg-gray-50 align-top">
+                  <tr key={i.id} className={`border-b border-gray-100 hover:bg-gray-50 align-top ${selected.has(i.id) ? "bg-blue-50/40" : ""}`}>
                     <td className="px-3 py-3"><input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Select ${i.name}`} /></td>
                     <td className="px-3 py-3 text-gray-900">
                       <div className="font-medium">{i.name}</div>
@@ -296,7 +275,7 @@ export function InviteeTable({
                     </td>
                     <td className="px-3 py-3 text-gray-600 whitespace-nowrap">{i.phone ?? "None"}</td>
                     <td className="px-3 py-3 text-gray-600">{i.language}</td>
-                    <td className="px-3 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusBadge(i.rsvp)}`}>{i.rsvp}</span></td>
+                    <td className="px-3 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusBadge(i.rsvp)}`}>{i.rsvp === "YES" ? "ATTENDING" : i.rsvp === "NO" ? "NOT ATTENDING" : "PENDING"}</span></td>
                     <td className="px-3 py-3 text-gray-600">{i.rsvp === "YES" ? i.partySize : "-"}</td>
                     <td className="px-3 py-3 text-gray-600 whitespace-nowrap text-xs" title={i.respondedAt ? new Date(i.respondedAt).toISOString() : "No answer yet"}>
                       {i.respondedAt ? formatDateTime(i.respondedAt) : "-"}
@@ -311,25 +290,20 @@ export function InviteeTable({
                             ? `Sent ${new Date(i.sentAt).toLocaleString()}${i.sentVia ? ` (${i.sentVia.toLowerCase()})` : ""}`
                             : m
                               ? `Prepared${m.attempts ? `, ${m.attempts} attempt(s)` : ""}`
-                              : "Not prepared";
+                              : "Not sent yet";
                         return (
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${messageChip(status)}`} title={tip}>
-                            {status === "NONE" ? "NOT PREPARED" : status}
+                            {status === "NONE" ? "NOT SENT" : status}
                           </span>
                         );
                       })()}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-1.5">
-                        <button className={smallBtn} disabled={!i.phone} title={i.phone ? "" : "No phone number"} onClick={() => openWhatsApp(i)}>Open WhatsApp</button>
-                        <button className={smallBtn} onClick={() => copyLink(i)}>Copy link</button>
-                        <button className={smallBtn} onClick={() => copyMessage(i)}>Copy message</button>
-                        {cardOn && (
-                          <a className={smallBtn} href={`/api/admin/invitations/events/${event.id}/invitees/${i.id}/card`} download title="Download this guest's personalised card (PNG) to attach it in WhatsApp">
-                            Download card
-                          </a>
-                        )}
-                        {cardOn && <button className={smallBtn} onClick={() => copyCardLink(i)} title="Public link to this guest's card image">Copy card link</button>}
+                        <button className={smallBtn} onClick={() => openPreview(i)} title="The text and the card this guest receives">Preview</button>
+                        <button className={smallBtn} disabled={!i.phone} title={i.phone ? "Open WhatsApp with the text (manual)" : "No phone number"} onClick={() => openWhatsApp(i)}>Open WhatsApp</button>
+                        <button className={smallBtn} onClick={() => copy(`${window.location.origin}/rsvp/${i.token}`, "Link")}>Copy link</button>
+                        <a className={smallBtn} href={cardHref(i, "png")} download title="Download this guest's card (PNG)">Download card</a>
                         <button className={smallBtn} onClick={() => setEditingId(i.id)}>Edit</button>
                         <button className="px-2.5 py-1 rounded text-xs font-medium bg-red-50 text-red-700 hover:bg-red-100" onClick={() => remove(i)}>Delete</button>
                       </div>
@@ -339,6 +313,57 @@ export function InviteeTable({
               )}
             </tbody>
           </table>
+        </div>
+      )}
+
+      <SendBar
+        eventId={event.id}
+        eventOpen={event.status === "OPEN"}
+        selected={Array.from(selected)}
+        invitees={invitees}
+        failedCount={invitees.filter((i) => i.message?.status === "FAILED").length}
+        status={whatsapp}
+        onCheckStatus={onCheckWhatsApp}
+        onChange={onChange}
+        notify={notify}
+        onDone={() => setSelected(new Set())}
+      />
+
+      {preview && (
+        <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label={`Preview for ${preview.guest.name}`}>
+          <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close preview" onClick={() => setPreview(null)} />
+          <aside className="absolute right-0 top-0 h-full w-full max-w-lg bg-white shadow-xl overflow-y-auto p-4" dir="ltr">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div>
+                <h3 className="text-lg font-semibold text-gray-900">{preview.guest.name}</h3>
+                <p className="text-xs text-gray-500">{preview.guest.phone ?? "No phone"} · {preview.guest.language === "AR" ? "Arabic" : "English"}</p>
+              </div>
+              <button type="button" className={smallBtn} onClick={() => setPreview(null)}>Close</button>
+            </div>
+            {!preview.data ? (
+              <p className="text-sm text-gray-500">Preparing...</p>
+            ) : (
+              <div className="grid gap-3">
+                <div>
+                  <p className="text-xs text-gray-500 mb-1">Card sent as the image</p>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`${cardHref(preview.guest, "jpg")}&inline=1`} alt={`Card for ${preview.guest.name}`} className="w-full max-w-xs mx-auto rounded border border-gray-200" />
+                </div>
+                <div>
+                  <p className="text-xs text-gray-500 mb-1">Text sent as the caption</p>
+                  <pre dir={preview.guest.language === "AR" ? "rtl" : "ltr"} className="whitespace-pre-wrap break-words text-sm bg-[#e7f6df] rounded-lg p-3 text-gray-900 font-sans leading-relaxed border border-green-100">{preview.data.message}</pre>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button className={smallBtn} onClick={() => copy(preview.data!.message, "Message")}>Copy message</button>
+                  <button className={smallBtn} onClick={() => copy(preview.data!.rsvpLink, "Link")}>Copy link</button>
+                  <a className={smallBtn} href={cardHref(preview.guest, "jpg")} download>Download card (JPEG)</a>
+                  <a className={smallBtn} href={cardHref(preview.guest, "png")} download>Download card (PNG)</a>
+                  {preview.guest.phone && <button className={primaryBtn} onClick={() => openWhatsApp(preview.guest)}>Open WhatsApp</button>}
+                  <a className={smallBtn} href={preview.data.rsvpLink} target="_blank" rel="noopener noreferrer">Open invitation page</a>
+                </div>
+              </div>
+            )}
+          </aside>
         </div>
       )}
     </div>

@@ -379,6 +379,11 @@ model InviteEvent {
   locationAr    String        @default("")
   description   String        @default("")
   descriptionAr String        @default("")
+  /// Optional extra line drawn on the card and shown on the invitation page (dress code, contact number).
+  details       String        @default("")
+  detailsAr     String        @default("")
+  /// Card background for this event: '' follows the template, builtin:street, builtin:imshi, or an image URL / Drive id.
+  cardImage     String        @default("")
   status        InviteStatus  @default(DRAFT)
   /// Set while an automated send is running for this event (serialises sends).
   sendLockedUntil DateTime?

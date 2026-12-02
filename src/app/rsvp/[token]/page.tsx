@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 
 import { RsvpForm } from "@/app/rsvp/[token]/rsvp-form";
 import { getPrisma } from "@/lib/prisma";
-import { cardSourceFor } from "@/lib/invite-card-data";
 import { eventValuesFor } from "@/lib/invite-template";
 import { isWellFormedToken } from "@/lib/invite-token";
 import { rateLimit } from "@/lib/rate-limit";
@@ -52,28 +51,29 @@ export default async function RsvpPage({
       partySize: true,
       note: true,
       respondedAt: true,
-      event: { select: { title: true, titleAr: true, startsAt: true, location: true, locationAr: true, description: true, descriptionAr: true, status: true } },
+      event: {
+        select: { title: true, titleAr: true, startsAt: true, location: true, locationAr: true, description: true, descriptionAr: true, details: true, detailsAr: true, cardImage: true, status: true },
+      },
     },
   });
   if (!invitee || invitee.event.status === "DRAFT") notFound();
 
-  const ar = invitee.language === "AR";
   const v = eventValuesFor(invitee.event, invitee.language);
-  const description = (ar && invitee.event.descriptionAr.trim() ? invitee.event.descriptionAr : invitee.event.description).trim();
-  const firstName = invitee.name.trim().split(/\s+/)[0] ?? "";
-  // The card is optional: a lookup failure must never break the RSVP page.
-  const card = await cardSourceFor(prisma, invitee.language).catch(() => null);
-  const cardUrl = card ? `/api/invite-card/${token}` : null;
+  // The design is the first thing the guest sees: the card carries the name and
+  // every event detail. The image route renders it; if it ever fails the page
+  // falls back to the same wording as text (see RsvpForm).
+  const cardUrl = `/api/invite-card/${token}`;
 
   return (
     <RsvpForm
       token={token}
       language={invitee.language}
-      firstName={firstName}
+      guestName={invitee.name.trim()}
       eventTitle={v.event}
       eventDate={v.date}
+      eventTime={v.time}
       eventLocation={v.location}
-      eventDescription={description}
+      eventDetails={v.details}
       closed={invitee.event.status === "CLOSED"}
       preselect={preselect}
       cardUrl={cardUrl}

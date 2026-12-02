@@ -1,6 +1,6 @@
 import { ApiError } from "@/lib/api-helpers";
 import { parseLanguage, str } from "@/lib/invite-api";
-import { isDriveFileId, normalizeCardConfig, serializeCardConfig } from "@/lib/invite-card-config";
+import { BUILTIN_IMSHI, BUILTIN_STREET, builtinCardImage, isDriveFileId, normalizeCardConfig, serializeCardConfig } from "@/lib/invite-card-config";
 import { driveIdFromUrl, validateMediaUrl } from "@/lib/invite-media";
 
 /** Explicit field picking for InviteTemplate. The image fields can only be set through these rules. */
@@ -65,11 +65,13 @@ export function pickTemplateData(body: Record<string, unknown>, mode: "create" |
   return { data, isActive };
 }
 
-/** '' (built-in poster), a bare Google Drive file id, or an https image URL. */
+/** '' or builtin:street (street card), builtin:imshi (poster), a bare Google Drive file id, or an https image URL. */
 export function parseCardImageSource(value: unknown): string {
   if (typeof value !== "string") throw new ApiError(400, "Card image must be text");
   const v = value.trim();
   if (!v) return "";
+  const builtin = builtinCardImage(v);
+  if (builtin) return builtin === "imshi" ? BUILTIN_IMSHI : BUILTIN_STREET;
   if (isDriveFileId(v)) return v;
   try {
     const url = validateMediaUrl(v);

@@ -57,6 +57,7 @@ describe("every admin invitations route requires a session", () => {
     ["@/app/api/admin/invitations/prepare/route", ["POST"]],
     ["@/app/api/admin/invitations/health/route", ["GET"]],
     ["@/app/api/admin/invitations/sheets/detect/route", ["POST"]],
+    ["@/app/api/admin/invitations/test-send/route", ["POST"]],
   ];
   for (const [path, methods] of routes) {
     it(`${path.replace("@/app/api/admin/invitations/", "")}: ${methods.join(", ")} give 401 without a session and touch nothing`, async () => {
@@ -176,8 +177,11 @@ describe("send, retry and prepare", () => {
     expect((await POST(post({ eventId: "abcdef123456", messageIds: ["bad id"], confirm: "SEND SELECTED" }) as never)).status).toBe(400);
   });
 
-  it("send end to end with Meta: skips SENT, sends the rest, never returns the token", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ messages: [{ id: "wamid.OK" }] }), { status: 200 }));
+  it("send end to end with Meta: skips SENT, sends the rest with each guest's card, never returns the token", async () => {
+    // Without a template the built-in wording and the default card are used: Meta gets one media upload per guest, then the message.
+    const fetchMock = vi.fn().mockImplementation(async (url: string) =>
+      new Response(JSON.stringify(String(url).endsWith("/media") ? { id: "media.OK" } : { messages: [{ id: "wamid.OK" }] }), { status: 200 }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const mk = (id: string, status: string, phone: string) => ({ id, status, invitee: { id: `inv_${id}`, name: id, phone, token: "T".repeat(24), language: "EN" }, template: null });
     const messages = [mk("msg_sent_aaaa", "SENT", "962791111111"), mk("msg_ready_bbb", "READY", "962792222222"), mk("msg_fail_cccc", "FAILED", "962793333333")];
@@ -187,7 +191,7 @@ describe("send, retry and prepare", () => {
         findUnique: vi.fn().mockResolvedValue({ id: "main", provider: "meta", phoneNumberId: "123456789012", accessTokenEnc: encryptSecret(ACCESS_TOKEN, "accessTokenEnc") }),
       },
       inviteEvent: {
-        findUnique: vi.fn().mockResolvedValue({ id: "abcdef123456", title: "T", titleAr: "", startsAt: null, location: "", locationAr: "", status: "OPEN" }),
+        findUnique: vi.fn().mockResolvedValue({ id: "abcdef123456", title: "T", titleAr: "", startsAt: null, location: "", locationAr: "", details: "", detailsAr: "", cardImage: "", status: "OPEN" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       inviteMessage: {
@@ -202,10 +206,16 @@ describe("send, retry and prepare", () => {
     expect(res.status).toBe(200);
     expect(text).not.toContain(ACCESS_TOKEN);
     expect(JSON.parse(text)).toMatchObject({ sent: 2, failed: 0, skipped: 1, remaining: 0 });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const { loadCanvas } = await import("@/lib/invite-card");
+    const withCards = Boolean(await loadCanvas());
+    expect(fetchMock).toHaveBeenCalledTimes(withCards ? 4 : 2);
+    if (withCards) {
+      const sends = fetchMock.mock.calls.filter((c) => !String(c[0]).endsWith("/media")).map((c) => JSON.parse(String(c[1].body)));
+      for (const body of sends) expect(body).toMatchObject({ type: "image", image: { id: "media.OK" } });
+    }
     expect(updates).toEqual(["msg_ready_bbb:SENT", "msg_fail_cccc:SENT"]);
     for (const call of fetchMock.mock.calls) expect(String(call[1].body)).not.toContain(ACCESS_TOKEN);
-  });
+  }, 30_000);
 
   it("retry-failed requires the confirmation too", async () => {
     const { POST } = await import("@/app/api/admin/invitations/retry-failed/route");

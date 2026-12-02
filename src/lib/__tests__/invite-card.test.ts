@@ -149,11 +149,20 @@ describe("GET /api/invite-card/[token]", () => {
     expect((await call(TOKEN)).status).toBe(404);
   });
 
-  it("gives 404 when no template has the card switched on", async () => {
-    (h.prisma!.invitee as { findUnique: ReturnType<typeof vi.fn> }).findUnique.mockResolvedValue({ name: "A", language: "AR", event: { status: "OPEN" } });
+  it("renders the street card even when no template has the card switched on (every guest has a card)", async () => {
+    const { loadCanvas } = await import("@/lib/invite-card");
+    if (!(await loadCanvas())) return;
+    (h.prisma!.invitee as { findUnique: ReturnType<typeof vi.fn> }).findUnique.mockResolvedValue({
+      name: "A",
+      language: "AR",
+      event: { status: "OPEN", title: "Walk", titleAr: "مسيرة", startsAt: new Date("2026-03-14T15:00:00Z"), location: "Amman", locationAr: "", details: "", detailsAr: "", cardImage: "" },
+    });
     const res = await call(TOKEN);
-    expect(res.status).toBe(404);
-  });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("x-robots-tag")).toContain("noindex");
+    expect(Number(res.headers.get("content-length"))).toBeGreaterThan(20_000);
+  }, 30_000);
 });
 
 /* ------------------------------ admin routes ------------------------------ */
@@ -173,7 +182,7 @@ describe("admin card routes require a session", () => {
 /* -------------------------------- send path -------------------------------- */
 
 describe("send path uses the personalised card", () => {
-  const EVENT = { id: "ev1", title: "Walk", titleAr: "", startsAt: null, location: "", locationAr: "", status: "OPEN" };
+  const EVENT = { id: "ev1", title: "Walk", titleAr: "", startsAt: null, location: "", locationAr: "", details: "", detailsAr: "", cardImage: "", status: "OPEN" };
   const tplCard = { id: "tpl_card_abcdef", body: "Hi {{name}}", mediaUrl: "https://img.example.org/static.png", mediaDriveId: "", mediaName: "static.png", mediaMimeType: "image/png", cardEnabled: true, cardImageUrl: "", cardConfig: '{"x":80}' };
   const tplStatic = { ...tplCard, id: "tpl_static_abcde", cardEnabled: false };
   const messages = [
@@ -208,13 +217,28 @@ describe("send path uses the personalised card", () => {
     const r = await sendMessages(p as never, "ev1", messages.map((m) => m.id), base(s, { renderCard, loadMedia }));
     expect(r).toMatchObject({ sent: 2, failed: 0 });
     expect(renderCard).toHaveBeenCalledTimes(1);
-    expect(renderCard.mock.calls[0][0]).toMatchObject({ name: "سارة خوري", language: "AR", imageSource: "", config: { x: 80 } });
+    expect(renderCard.mock.calls[0][0]).toMatchObject({ name: "سارة خوري", language: "AR", imageSource: "", config: { x: 80 }, event: { title: "Walk" } });
     // The static image of the card template is never loaded.
     expect(loadMedia).toHaveBeenCalledTimes(1);
     const calls = (s.send as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls[0][0].media.bytes.toString()).toBe("card:سارة خوري");
     expect(calls[0][0].media.mimeType).toBe("image/jpeg");
     expect(calls[1][0].media.bytes.toString()).toBe("static");
+  });
+
+  it("the event's own background overrides the template's, and a guest without a template still gets the default card", async () => {
+    const p = prisma();
+    p.inviteEvent.findUnique.mockResolvedValue({ ...EVENT, cardImage: "builtin:imshi" });
+    const third = { ...messages[1], id: "msg_3_abcdef", template: null };
+    p.rows.set(third.id, { ...third } as Record<string, unknown>);
+    p.inviteMessage.findMany.mockResolvedValue([messages[0], third]);
+    const s = sender();
+    const renderCard = vi.fn(async (args: { name: string }) => ({ bytes: Buffer.from(`card:${args.name}`), mimeType: "image/jpeg", name: "invitation.jpg" }));
+    const r = await sendMessages(p as never, "ev1", ["msg_1_abcdef", "msg_3_abcdef"], base(s, { renderCard, loadMedia: vi.fn() }));
+    expect(r).toMatchObject({ sent: 2, failed: 0 });
+    expect(renderCard).toHaveBeenCalledTimes(2);
+    expect(renderCard.mock.calls[0][0]).toMatchObject({ imageSource: "builtin:imshi" });
+    expect(renderCard.mock.calls[1][0]).toMatchObject({ imageSource: "builtin:imshi", name: "Guest 2", config: DEFAULT_CARD_CONFIG });
   });
 
   it("fails only that message when the card cannot be rendered", async () => {
@@ -240,17 +264,41 @@ describe("renderer smoke test", () => {
       console.warn("@napi-rs/canvas is not available on this platform; skipping the render smoke test");
       return;
     }
-    const card = await renderInviteCard({ name: "أحمد حدّاد", language: "AR", format: "png" });
+    const card = await renderInviteCard({ imageSource: "builtin:imshi", name: "أحمد حدّاد", language: "AR", format: "png" });
+    expect(card.layout).toBe("name");
     expect(card.bytes.length).toBeGreaterThan(10_000);
     expect(card.bytes.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    expect(card.width).toBeGreaterThan(500);
+    expect(card.width).toBe(1080);
     expect(card.nameSizePx).toBeCloseTo((card.width * DEFAULT_CARD_CONFIG.nameSize) / 100, 0);
     // The name must change the pixels: a different name gives a different image.
-    const other = await renderInviteCard({ name: "سارة خوري", language: "AR", format: "png" });
+    const other = await renderInviteCard({ imageSource: "builtin:imshi", name: "سارة خوري", language: "AR", format: "png" });
     expect(other.bytes.equals(card.bytes)).toBe(false);
-    const jpeg = await renderInviteCard({ name: "Sarah Khoury", language: "EN", format: "jpeg" });
+    const jpeg = await renderInviteCard({ imageSource: "builtin:imshi", name: "Sarah Khoury", language: "EN", format: "jpeg" });
     expect(jpeg.mimeType).toBe("image/jpeg");
     expect(jpeg.bytes[0]).toBe(0xff);
     expect(cardFileName('سارة/خوري:"x"')).toEqual({ ascii: "x.png", utf8: encodeURIComponent("سارة خوري x.png") });
   }, 30_000);
+});
+
+describe("renderer: street card with the full layout", () => {
+  const event = { title: "Luweibdeh Spring Walk", titleAr: "مسيرة اللويبدة الربيعية", startsAt: new Date("2026-03-14T15:00:00Z"), location: "Paris Square, Amman", locationAr: "دوار باريس، عمّان", details: "Dress code: smart casual", detailsAr: "" };
+  it("defaults to the street background, 1080 px wide, portrait, and changes with the event wording and the options", async () => {
+    const { loadCanvas, renderInviteCard } = await import("@/lib/invite-card");
+    if (!(await loadCanvas())) return;
+    const ar = await renderInviteCard({ name: "رنا الفاعوري", language: "AR", event, format: "jpeg" });
+    expect(ar.layout).toBe("full");
+    expect(ar.width).toBe(1080);
+    expect(ar.height).toBeGreaterThan(ar.width);
+    expect(ar.mimeType).toBe("image/jpeg");
+    expect(ar.bytes.length).toBeLessThan(700_000);
+    const en = await renderInviteCard({ name: "Rana Faouri", language: "EN", event, format: "jpeg" });
+    expect(en.bytes.equals(ar.bytes)).toBe(false);
+    const noDetails = await renderInviteCard({ name: "Rana Faouri", language: "EN", event, config: { showDetails: false, showLogo: false }, format: "jpeg" });
+    expect(noDetails.bytes.equals(en.bytes)).toBe(false);
+    const explicit = await renderInviteCard({ imageSource: "builtin:street", name: "Rana Faouri", language: "EN", event, format: "jpeg" });
+    expect(explicit.height).toBe(en.height);
+    // Without an event the card still renders (name, prefix, footer only).
+    const bare = await renderInviteCard({ name: "Rana Faouri", language: "EN", format: "png" });
+    expect(bare.bytes.length).toBeGreaterThan(10_000);
+  }, 60_000);
 });

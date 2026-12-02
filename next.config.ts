@@ -13,14 +13,14 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
-const CARD_ASSETS = ["./src/lib/invite-card-fonts/*.ttf", "./public/invitations/*.jpg"];
+const CARD_ASSETS = ["./src/lib/invite-card-fonts/*.ttf", "./public/invitations/*.jpg", "./public/lora/brand/lora-logo.png"];
 
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(__dirname),
   // Native Skia canvas for the personalised invitation cards: keep it out of the webpack bundle.
   serverExternalPackages: ["@napi-rs/canvas"],
-  // The card routes read the fonts and the built-in poster from disk at runtime, so the
+  // The card routes read the fonts, the built-in backgrounds and the logo from disk at runtime, so the
   // serverless functions must carry those files.
   outputFileTracingIncludes: {
     "/api/invite-card/[token]": CARD_ASSETS,
@@ -28,6 +28,7 @@ const nextConfig: NextConfig = {
     "/api/admin/invitations/events/[id]/invitees/[inviteeId]/card": CARD_ASSETS,
     "/api/admin/invitations/send": CARD_ASSETS,
     "/api/admin/invitations/retry-failed": CARD_ASSETS,
+    "/api/admin/invitations/test-send": CARD_ASSETS,
   },
   poweredByHeader: false,
   async headers() {

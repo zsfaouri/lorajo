@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 
-import { parseCardConfig, type CardConfig } from "@/lib/invite-card-config";
+import { DEFAULT_CARD_CONFIG, parseCardConfig, resolveCardImage, type CardConfig } from "@/lib/invite-card-config";
 import type { LanguageValue } from "@/lib/invite-types";
 
 /**
@@ -10,7 +10,10 @@ import type { LanguageValue } from "@/lib/invite-types";
  */
 export type CardTemplateRow = { id: string; language: LanguageValue; isActive: boolean; createdAt: Date; cardEnabled: boolean; cardImageUrl: string; cardConfig: string };
 
-export type CardSource = { templateId: string; imageSource: string; config: CardConfig };
+export type CardSource = { templateId: string | null; imageSource: string; config: CardConfig };
+
+/** The event's own background choice ('' = follow the template). */
+export type CardEventChoice = { cardImage?: string | null } | null | undefined;
 
 /** The active card-enabled template of the language, else the oldest one of the language, else any card-enabled template. */
 export function chooseCardTemplate(templates: CardTemplateRow[], language: LanguageValue): CardTemplateRow | null {
@@ -21,18 +24,27 @@ export function chooseCardTemplate(templates: CardTemplateRow[], language: Langu
   return ofLanguage.find((t) => t.isActive) ?? [...ofLanguage].sort(byAge)[0] ?? enabled.find((t) => t.isActive) ?? [...enabled].sort(byAge)[0] ?? null;
 }
 
-export function cardSourceOf(t: CardTemplateRow): CardSource {
-  return { templateId: t.id, imageSource: t.cardImageUrl, config: parseCardConfig(t.cardConfig) };
+export function cardSourceOf(t: CardTemplateRow | null, event?: CardEventChoice): CardSource {
+  return {
+    templateId: t?.id ?? null,
+    imageSource: resolveCardImage(event?.cardImage, t?.cardImageUrl),
+    config: t ? parseCardConfig(t.cardConfig) : { ...DEFAULT_CARD_CONFIG },
+  };
 }
 
-export async function cardSourceFor(prisma: PrismaClient, language: LanguageValue): Promise<CardSource | null> {
+/**
+ * Every guest has a card: the card-enabled template of the language decides
+ * the layout options, the event may override the background, and with no
+ * card-enabled template at all the street card with the default options is
+ * used. Never null, so the invitation page always opens on the design.
+ */
+export async function cardSourceFor(prisma: PrismaClient, language: LanguageValue, event?: CardEventChoice): Promise<CardSource> {
   const templates = (await prisma.inviteTemplate.findMany({
     where: { cardEnabled: true },
     select: { id: true, language: true, isActive: true, createdAt: true, cardEnabled: true, cardImageUrl: true, cardConfig: true },
     take: 200,
   })) as CardTemplateRow[];
-  const chosen = chooseCardTemplate(templates, language);
-  return chosen ? cardSourceOf(chosen) : null;
+  return cardSourceOf(chooseCardTemplate(templates, language), event);
 }
 
 /** Public URL of a guest's personalised card (the token is the credential, as for the RSVP page). */

@@ -15,7 +15,11 @@ export const CARD_ALIGNS = ["right", "center", "left"] as const;
 export type CardAlign = (typeof CARD_ALIGNS)[number];
 
 export type CardConfig = {
-  /** Horizontal anchor, percent of the image width (0..100). */
+  /** Full layout only: the LORA logo at the top of the card. */
+  showLogo: boolean;
+  /** Full layout only: the date, time, location and details rows over the road. */
+  showDetails: boolean;
+  /** Name-only layout (Imshi poster): horizontal anchor, percent of the image width (0..100). */
   x: number;
   /** Vertical centre of the text block, percent of the image height (0..100). */
   y: number;
@@ -47,6 +51,8 @@ export const CARD_LIMITS = {
 
 /** The empty area of the LORA poster between the subtitle and the schedule, right-aligned like the poster text. */
 export const DEFAULT_CARD_CONFIG: CardConfig = {
+  showLogo: true,
+  showDetails: true,
   x: 80,
   y: 28,
   align: "right",
@@ -59,8 +65,51 @@ export const DEFAULT_CARD_CONFIG: CardConfig = {
   font: "kufi",
 };
 
-/** Built-in poster shipped with the app (served from /public and traced into the card routes). */
+/**
+ * Built-in card backgrounds shipped with the app (in /public/invitations and
+ * traced into the card routes). Stored values:
+ *   ''              the default, which is the street card (full layout)
+ *   builtin:street  the Jabal Al-Luweibdeh street photo, full layout (title,
+ *                   name, date, time, location, details, footer)
+ *   builtin:imshi   the "Imshi ta nimshi" poster, name-only layout (the poster
+ *                   already carries the event text)
+ *   anything else   an https image URL or a Google Drive file id, full layout
+ */
+export const BUILTIN_STREET = "builtin:street";
+export const BUILTIN_IMSHI = "builtin:imshi";
+/** Legacy value of the poster (its public path); treated as builtin:imshi. */
 export const BUILTIN_CARD_IMAGE = "/invitations/imshi-ta-nimshi.jpg";
+export type BuiltinCardImage = "street" | "imshi";
+export const BUILTIN_IMAGE_FILES: Record<BuiltinCardImage, string> = { street: "luweibdeh-street.jpg", imshi: "imshi-ta-nimshi.jpg" };
+
+/** Which built-in image a stored source refers to, or null for a URL / Drive id. */
+export function builtinCardImage(source: string | null | undefined): BuiltinCardImage | null {
+  const v = (source ?? "").trim();
+  if (!v || v === BUILTIN_STREET) return "street";
+  if (v === BUILTIN_IMSHI || v === BUILTIN_CARD_IMAGE) return "imshi";
+  return null;
+}
+
+export function isBuiltinCardSource(source: string): boolean {
+  return builtinCardImage(source) !== null;
+}
+
+/**
+ * The image a guest's card is drawn on: the event's own choice wins, else the
+ * template's; '' on both means the street card.
+ */
+export function resolveCardImage(eventCardImage: string | null | undefined, templateImage: string | null | undefined): string {
+  const e = (eventCardImage ?? "").trim();
+  if (e) return e;
+  return (templateImage ?? "").trim();
+}
+
+export type CardLayout = "full" | "name";
+
+/** The poster keeps its old name-only layout; every other background gets the full layout. */
+export function cardLayoutFor(source: string | null | undefined): CardLayout {
+  return builtinCardImage(source) === "imshi" ? "name" : "full";
+}
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -84,6 +133,8 @@ export function normalizeCardConfig(input: unknown): CardConfig {
   const o = typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
   const d = DEFAULT_CARD_CONFIG;
   return {
+    showLogo: typeof o.showLogo === "boolean" ? o.showLogo : d.showLogo,
+    showDetails: typeof o.showDetails === "boolean" ? o.showDetails : d.showDetails,
     x: num(o.x, d.x, CARD_LIMITS.x.min, CARD_LIMITS.x.max),
     y: num(o.y, d.y, CARD_LIMITS.y.min, CARD_LIMITS.y.max),
     align: (CARD_ALIGNS as readonly string[]).includes(o.align as string) ? (o.align as CardAlign) : d.align,

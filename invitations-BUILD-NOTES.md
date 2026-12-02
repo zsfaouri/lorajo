@@ -1,4 +1,79 @@
-# LORA Invitations and RSVP: build notes (fourth pass, one-tap answers and attending lists)
+# LORA Invitations and RSVP: build notes (fifth pass, the redesign)
+
+Branch `feature/invite-redesign` on top of `origin/main` (e7f7f5a). Patch: `invite-redesign.patch` (one commit, `git am`). SQL: `invitations-redesign.sql` (only the new statements; `invitations.sql` carries them as Part 5 and seeds the new wording on fresh databases).
+
+The owner rejected the fourth-pass design. His requirement, in substance: the invitation is sent as text and image; the text has a link; the link opens the design first, with the guest's name and every event detail written on it and the Attending / Not attending buttons under it, in English or Arabic; a tap shows up on the admin page; the admin page needs one general message body that adds each name automatically when sending from the list, and a visible place to connect WhatsApp. "Exactly what was built for Hamza and Shouq." This pass follows the Hamza and Shouq dashboard flow (reference repository `zsfaouri/hamza-and-shouq`: `Dashboard.tsx`, `rsvp/[token]/route.ts`).
+
+## What is new
+
+### 1. Card renderer v2 (`src/lib/invite-card.ts`, `invite-card-text.ts`, `invite-card-config.ts`)
+- New background: a photo of a Jabal Al-Luweibdeh street (`public/invitations/luweibdeh-street.jpg`, 893 x 1190, 302 KB, JPEG q85, the 2 px white frame cropped off). The LORA seal (`public/lora/brand/lora-logo.png`) is drawn on it.
+- Full layout, per guest language (Arabic right to left, English left to right), 1080 px wide, height from the photo's ratio (1439):
+  - top band over the sky: a light dark veil, the logo on a soft dark pill, the event title large (`titleAr` or `title`, Noto Kufi Arabic Bold / Noto Sans Bold, wraps to two lines, shrinks when a single word is too wide), a thin rule;
+  - middle: "دعوة خاصة إلى" / "A personal invitation for" small, then the guest name large (same shrink and two-line rules as before, Kufi Bold for Arabic names, Sans Bold for Latin names) on a soft band so it reads over the trees;
+  - bottom 45 %: a gradient from transparent to rgba(0,0,0,0.62) over the road, then rows with small vector icons (calendar, clock, pin, info): the date in full ("Saturday, 14 March 2026" / "السبت، 14 آذار 2026"), the time in Amman, 12 hour ("6:00 pm" / "6:00 م"), the location (two lines at most), and the optional details line (new event fields `details` / `detailsAr`: dress code, contact number). Body text is Noto Naskh Arabic Regular / Noto Sans Regular (added from the same npm package as the other fonts, `@expo-google-fonts/noto-sans`, SIL OFL). A footer line "جمعية سكان جبل اللويبدة القدامى" / "Luweibdeh Old Residents Association" over a thin rule.
+  - In Arabic rows a phone number written with spaces ("079 123 4567") is wrapped in a left-to-right isolate so its groups stay in the typed order.
+  - Margins 6 % of the width, white text with a soft shadow, JPEG q85 for WhatsApp (about 350 KB), PNG for download.
+- Backgrounds and layouts, stored values: `''` or `builtin:street` is the street card with the full layout; `builtin:imshi` is the Imshi ta nimshi poster with its previous name-only layout (prefix and name positioned by the old CardConfig fields, unchanged); any https URL or Google Drive file id gets the full layout. The old stored value `/invitations/imshi-ta-nimshi.jpg` still means the poster. Pure helpers: `builtinCardImage`, `cardLayoutFor`, `resolveCardImage`.
+- Per-event choice: `InviteEvent.cardImage` (`''` = follow the template) overrides the template's `cardImageUrl`. `CardConfig` gained `showLogo` and `showDetails` (both default on). Everything else in the config is kept for the poster layout.
+- Every guest now has a card. `cardSourceFor` never returns null: with no card-enabled template it uses the street card with the default options. The public card route (`/api/invite-card/<token>`) and the guest page therefore always have an image; sending attaches the card when the template has it on, and also when a guest has no template at all (built-in wording). A template with the card off and a static image still sends that image; with the card off and no image it sends text only, as before.
+- Admin card controls are simplified (`card-editor.tsx`): background (street, poster, URL), two switches (logo, details block), a sample name and a live preview rendered by the server with the real event wording (`card-preview` accepts `eventId`, `showLogo`, `showDetails`, `eventImage`). The old sliders are gone from the UI; their stored values still apply to the poster layout.
+
+### 2. Guest page (`/rsvp/<token>`)
+- Dark page (`#0b0f14`). The card is the whole first screen: full width, object-fit contain, at most 82 % of the viewport height on phones; directly under it two large buttons across the width, "سأحضر" / "Attending" (LORA green `#01963c`) and "أعتذر عن الحضور" / "Not attending" (white outline). Nothing else above the fold. Below: "Save invitation" and one line of selectable text with the date, time and location (so it can be copied). Desktop: centred, 520 px wide.
+- One tap records the answer (same immediate POST, same auto-record for `?response=YES|NO`, same server rules: the page only reads, the respond route has no GET). The confirmation replaces the buttons: a green check with the recorded answer and time, the guest count (attending only), the note, Save, "Change my answer".
+- If the card image ever fails to load, the same wording (title, name, date, time, location, details) is shown as text in its place.
+
+### 3. Admin event page (`/admin/invitations/<id>`), top to bottom
+- Header: title, status pill, a prominent "WhatsApp: Connected as +962..." / "WhatsApp: Not connected" pill (checked on load), "Connect WhatsApp" (or "WhatsApp settings" when connected) linking to the settings page, Edit event. The Edit event form gained the details line (EN / AR) and the card background for this event.
+- Counters and the Responses lists are unchanged (still refreshed every 10 s).
+- Message panel (`message-panel.tsx`): English / Arabic tabs, one big "General message body" textarea per language that edits the active template of that language in place (created as the default template and made active when missing), placeholder chips `{{name}} {{event}} {{date}} {{time}} {{location}} {{link}} {{attending_link}} {{not_attending_link}}`, "Card design" (the simplified controls above), and beside it a live preview for a chosen guest with the name and links filled in plus the card that will be sent. One line explains: "Each guest gets this text with their own name and their own link, plus their personalised card."
+- Guests panel: import / paste / add kept, checkboxes, Select all visible, Select not sent, filters (RSVP, language, sent / ready / sent / failed), status chips (ATTENDING / NOT ATTENDING / PENDING; NOT SENT / READY / SENT / FAILED). Row actions: Preview (a drawer with the guest's card and the final text, copy, download, open WhatsApp, open the invitation page), Open WhatsApp (manual), Copy link, Download card, Edit, Delete.
+- Send bar, sticky at the bottom of the guests panel: "Send to N selected via WhatsApp". With Meta, Personal or OpenWA it (i) prepares the messages of the selection from the active template, (ii) asks for the typed `SEND SELECTED`, (iii) sends with each guest's card as the image and the text as the caption, with a progress bar; the Message column shows READY / SENT / FAILED per row; Retry failed. With the manual provider it opens a step-by-step queue instead, one guest at a time: Download card, Open WhatsApp with the text, "Mark as sent and next" (or Skip).
+- The full template list (several templates per language, make active, delete, static image upload) is kept under "Advanced: all message templates" at the bottom.
+
+### 4. Connect WhatsApp page (`/admin/invitations/settings`)
+- A status card at the top: provider, connected number, last check, "Check now", the QR code when the bridge offers one.
+- Three clear cards (plus Manual): "Official Meta WhatsApp Business API (recommended)" with its fields and a numbered how-to; "Personal WhatsApp by QR code" with the QR shown when the bridge is reachable and an honest note that it needs the bridge service running (`bridge/README.md`) and that bulk sending from a personal number risks a ban; "OpenWA". Encryption and write-only secrets are unchanged.
+- "Test: send me a message": sends the active template (sample name, sample event or a real event's wording, a sample card attached) to a number the admin types through the saved provider. New route `POST /api/admin/invitations/test-send` (admin only, 5 per minute, audited as `TEST_MESSAGE`, nothing stored: no guest, no message row). With the manual provider it opens wa.me with the text instead.
+
+### 5. Message rendering and defaults
+- New placeholders `{{time}}` (12 hour, Amman, in the guest's language) and `{{link}}` (alias of `{{rsvp_link}}`). `{{date}}` is now the date only (weekday, day, month, year); the time moved to `{{time}}`. If you edited a template yourself and it only uses `{{date}}`, add `{{time}}` to it.
+- The two defaults (`tpl_default_en`, `tpl_default_ar`), the built-in fallbacks and the seed now read: greeting, "You are invited to {{event}}.", Date, Time, Location, "Open your invitation:" {{link}}, "Attending: {{attending_link}}", "Not attending: {{not_attending_link}}", sign-off; Arabic equivalent, short and polite.
+- `invitations-redesign.sql` (= Part 5 of `invitations.sql`): adds `details`, `detailsAr`, `cardImage` (TEXT NOT NULL DEFAULT '') to `InviteEvent`, and rewrites each default only while its body is byte for byte the Part 4 wording. An edited template is never touched; running the file twice changes nothing the second time.
+
+## Files
+- Renderer: `src/lib/invite-card.ts` (rewritten), `src/lib/invite-card-text.ts` (new, pure), `src/lib/invite-card-config.ts`, `src/lib/invite-card-data.ts`, `src/lib/invite-card-fonts/NotoSans-Regular.ttf` (new), `public/invitations/luweibdeh-street.jpg` (new), `next.config.ts` (logo traced into the card routes, test-send route added).
+- Data: `prisma/schema.prisma` (three event columns), `src/lib/invite-events.ts`, `src/lib/invite-templates.ts`, `src/lib/invite-template.ts` ({{time}}, {{link}}, `PART4_TEMPLATES`), `src/lib/invite-send.ts` (event override, default card when no template), `invitations.sql`, `invitations-redesign.sql`.
+- Routes: `src/app/api/invite-card/[token]/route.ts`, `src/app/api/admin/invitations/card-preview/route.ts`, `events/[id]/invitees/[inviteeId]/card/route.ts` (`?format=jpg`, `?inline=1`), `test-send/route.ts` (new).
+- Guest page: `src/app/rsvp/[token]/page.tsx`, `rsvp-form.tsx` (rewritten).
+- Admin: `[id]/page.tsx`, `_components/message-panel.tsx` (new), `card-editor.tsx` (simplified), `event-header.tsx`, `invitee-table.tsx` (rewritten), `send-panel.tsx` (rewritten as the send bar), `provider-pill.tsx` (`WhatsAppPill`), `shared.tsx`, `template-panel.tsx`, `settings/page.tsx` (redesigned).
+- Tests: `invite-card-text.test.ts` (new), `rsvp-page.test.tsx` (new, server-rendered order), `invite-card.test.ts`, `invite-template.test.ts`, `invitations-sql.test.ts`, `invite-admin-routes.test.ts` (extended); `vitest.config.ts` (tsx tests, automatic JSX runtime).
+
+## Verification (sandbox)
+- `tsc --noEmit`: 0 errors. ESLint on all 32 changed TypeScript files: 0 errors, 0 warnings. No em dash in any changed file or SQL.
+- Vitest: 21 files, 326 tests passing (25 new). New coverage: date and time formatting EN/AR in Amman time, greedy wrapping with the line cap and ellipsis, number isolation in Arabic rows, built-in image resolution (old poster path included), layout per source, event override over the template, defaults with no template, event picker validation; `{{time}}` and `{{link}}` rendering and the order of the default wording; the public card route renders the street card with no card-enabled template; the send path passes the event and the override and renders the default card for a guest without a template; Meta end to end now uploads one card per guest; the renderer smoke tests for both layouts (poster unchanged at the old name size, street card 1080 wide, under 700 KB as JPEG, changes with language and the switches); Part 5 against PGlite: columns added with `''` defaults, a Part 4 default rewritten, an edited default and a custom template untouched, second run changes nothing, and the full file upgrades a first-pass database through Part 4 and Part 5; the guest page server-rendered in both languages: card image, then the two buttons, then the save link and the facts, with no heading or paragraph above the buttons; the answered, auto-record and closed states; all admin routes including test-send give 401 without a session.
+- `next build` with `NODE_OPTIONS=--max-old-space-size=4096`: succeeds, `/rsvp/[token]` is 3.8 kB. The route traces of the public card route, send, test-send and card-preview include all five fonts, both backgrounds and the logo.
+- Guest page CSS sanity: all 59 Tailwind classes used by the page exist in the production stylesheet; the page markup was rendered with the production CSS at 375 px and 1100 px (`rsvp-ar-375.html`, `rsvp-en-answered-375.html`, `rsvp-en-desktop.html` in the session outputs) but could not be screenshotted here (no browser in the sandbox).
+- Sample cards rendered and inspected: `invite-card/v2-street-ar.png`, `v2-street-en.png`, `v2-imshi-ar.png`, `v2-long.png` (long Arabic location wrapping to two lines).
+
+## Not verified
+- A live database, a real send, a real tap on a phone (the sandbox has no Prisma engine, no browser and no WhatsApp). The flow was tested at the unit, route and server-rendering levels.
+- The look of the admin pages and of the guest page in a browser. The new Arabic guest-facing strings ("تم تسجيل حضوركم. شكراً لكم، بانتظاركم."، "حفظ الدعوة"، "افتحوا دعوتكم") and the card wording should get a native proofread.
+- Meta first-contact rule unchanged: free-form messages (text and image) reach only people who wrote to the number in the last 24 hours; a first contact needs an approved message template, which this version still does not send.
+
+## Deploy
+1. Run `invitations-redesign.sql` in the Supabase SQL editor (production, safe to re-run) BEFORE deploying the code. It adds three empty columns to `InviteEvent` and rewrites the two default messages only if they are still exactly the previous wording.
+2. In your clone: `git fetch && git checkout -b feature/invite-redesign origin/main && git am invite-redesign.patch`.
+3. `pnpm install` (no new runtime dependency; the font file is in the repository), `pnpm prisma generate`, `pnpm test`, `pnpm build`.
+4. Push and open the Vercel preview. Open the event: the header shows the WhatsApp pill; click Connect WhatsApp, pick the Meta card, follow the numbered steps, save, Test connection, then "Test: send me a message" to your own number. You should receive the card with the text as its caption.
+5. Back on the event: edit the Message (both tabs), check the preview for one guest, open Card design if you want the poster instead of the street photo. Edit event to add the details line (dress code, contact) and, if needed, a different background for this event.
+6. Tick guests, press "Send to N selected via WhatsApp", type SEND SELECTED. Open the link from the message on a phone: the card fills the screen, the two buttons sit under it; tap one and the name moves to the Attending or Not attending list within 10 seconds.
+7. Merge to main.
+
+---
+
+# Fourth pass (one-tap answers and attending lists), earlier notes
 
 Branch `feature/rsvp-lists` on top of `origin/main` (0b2fff9). Patch: `rsvp-lists-feature.patch` (one commit, `git am`). SQL: `invitations-rsvp-lists.sql` (one guarded UPDATE; `invitations.sql` also carries it as Part 4 and seeds the new wording on fresh databases).
 

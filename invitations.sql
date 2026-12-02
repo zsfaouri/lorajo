@@ -92,7 +92,7 @@ ALTER TABLE "InviteEvent" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Invitee" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "InviteTemplate" ENABLE ROW LEVEL SECURITY;
 
--- Default templates (placeholders: {{name}} {{event}} {{date}} {{location}} {{attending_link}} {{not_attending_link}} {{rsvp_link}} {{phone}})
+-- Default templates (placeholders: {{name}} {{event}} {{date}} {{time}} {{location}} {{link}} {{attending_link}} {{not_attending_link}} {{rsvp_link}} {{phone}})
 -- Both answer links are in the message: one tap records the answer, the guest can change it on the page.
 INSERT INTO "InviteTemplate" ("id", "name", "language", "body", "createdAt", "updatedAt")
 VALUES (
@@ -101,17 +101,20 @@ VALUES (
   'EN',
   'Dear {{name}},
 
-The Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}}.
+You are invited to {{event}}.
 
 Date: {{date}}
+Time: {{time}}
 Location: {{location}}
 
-To reply, tap one link:
+Open your invitation:
+{{link}}
+
 Attending: {{attending_link}}
 Not attending: {{not_attending_link}}
 
 With kind regards,
-L.O.R.A',
+Luweibdeh Old Residents Association (L.O.R.A)',
   CURRENT_TIMESTAMP,
   CURRENT_TIMESTAMP
 )
@@ -124,12 +127,15 @@ VALUES (
   'AR',
   'عزيزي/عزيزتي {{name}}،
 
-يسر جمعية سكان جبل اللويبدة القدامى (لورا) أن تدعوكم لحضور {{event}}.
+يسرنا دعوتكم إلى {{event}}.
 
 التاريخ: {{date}}
+الوقت: {{time}}
 المكان: {{location}}
 
-للرد اضغط على أحد الرابطين:
+افتحوا دعوتكم:
+{{link}}
+
 سأحضر: {{attending_link}}
 أعتذر عن الحضور: {{not_attending_link}}
 
@@ -313,5 +319,93 @@ SET "body" = 'عزيزي/عزيزتي {{name}}،
 WHERE "id" = 'tpl_default_ar'
   AND "body" LIKE '%{{rsvp_link}}%'
   AND "body" NOT LIKE '%{{attending_link}}%';
+
+COMMIT;
+
+-- ===========================================================================
+-- Part 5: redesign (street card with all event details, {{time}} and {{link}})
+-- ===========================================================================
+-- Safe to run more than once. Same statements as invitations-redesign.sql.
+-- Run this BEFORE deploying the redesign code.
+
+BEGIN;
+
+-- InviteEvent: optional details line (dress code, contact number) drawn on the
+-- card and shown on the invitation page, and the card background of this event.
+--   cardImage '' = follow the active template; 'builtin:street' = the street
+--   card; 'builtin:imshi' = the Imshi ta nimshi poster; otherwise an https
+--   image URL or a Google Drive file id. Validated by the application.
+ALTER TABLE "InviteEvent" ADD COLUMN IF NOT EXISTS "details" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "InviteEvent" ADD COLUMN IF NOT EXISTS "detailsAr" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "InviteEvent" ADD COLUMN IF NOT EXISTS "cardImage" TEXT NOT NULL DEFAULT '';
+
+-- The two seeded defaults: new wording with the time line and the invitation
+-- link, only while the body is still exactly the Part 4 wording. An
+-- owner-edited template is never touched. Running this twice changes nothing.
+UPDATE "InviteTemplate"
+SET "body" = 'Dear {{name}},
+
+You are invited to {{event}}.
+
+Date: {{date}}
+Time: {{time}}
+Location: {{location}}
+
+Open your invitation:
+{{link}}
+
+Attending: {{attending_link}}
+Not attending: {{not_attending_link}}
+
+With kind regards,
+Luweibdeh Old Residents Association (L.O.R.A)',
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'tpl_default_en'
+  AND "body" = 'Dear {{name}},
+
+The Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}}.
+
+Date: {{date}}
+Location: {{location}}
+
+To reply, tap one link:
+Attending: {{attending_link}}
+Not attending: {{not_attending_link}}
+
+With kind regards,
+L.O.R.A';
+
+UPDATE "InviteTemplate"
+SET "body" = 'عزيزي/عزيزتي {{name}}،
+
+يسرنا دعوتكم إلى {{event}}.
+
+التاريخ: {{date}}
+الوقت: {{time}}
+المكان: {{location}}
+
+افتحوا دعوتكم:
+{{link}}
+
+سأحضر: {{attending_link}}
+أعتذر عن الحضور: {{not_attending_link}}
+
+مع خالص التقدير،
+جمعية سكان جبل اللويبدة القدامى (لورا)',
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'tpl_default_ar'
+  AND "body" = 'عزيزي/عزيزتي {{name}}،
+
+يسر جمعية سكان جبل اللويبدة القدامى (لورا) أن تدعوكم لحضور {{event}}.
+
+التاريخ: {{date}}
+المكان: {{location}}
+
+للرد اضغط على أحد الرابطين:
+سأحضر: {{attending_link}}
+أعتذر عن الحضور: {{not_attending_link}}
+
+مع خالص التقدير،
+جمعية سكان جبل اللويبدة القدامى (لورا)';
 
 COMMIT;

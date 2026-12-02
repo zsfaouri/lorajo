@@ -6,9 +6,10 @@ import Link from "next/link";
 import { EventHeader } from "../_components/event-header";
 import { ImportPanel } from "../_components/import-panel";
 import { InviteeTable } from "../_components/invitee-table";
+import { MessagePanel } from "../_components/message-panel";
 import { ResponsesPanel, type ResponseList } from "../_components/responses-panel";
 import { TemplatePanel } from "../_components/template-panel";
-import { Toast, api, type InviteEventRow, type InviteeRow, type Rsvp, type TemplateRow } from "../_components/shared";
+import { Toast, api, type InviteEventRow, type InviteeRow, type ProviderStatusRow, type Rsvp, type TemplateRow } from "../_components/shared";
 
 function StatCard({ label, value, onClick, active, hint }: { label: string; value: number; onClick?: () => void; active?: boolean; hint?: string }) {
   const body = (
@@ -43,6 +44,15 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
   // Shared between the stat cards, the Responses lists and the guest table filter.
   const [rsvpFilter, setRsvpFilter] = useState<"ALL" | Rsvp>("ALL");
   const [activeList, setActiveList] = useState<ResponseList>("YES");
+  // WhatsApp connection, shown in the header pill and used by the send bar.
+  const [whatsapp, setWhatsapp] = useState<ProviderStatusRow | null>(null);
+  const checkWhatsApp = useCallback(async () => {
+    try {
+      setWhatsapp(await api<ProviderStatusRow>("/api/admin/invitations/status"));
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Could not check the WhatsApp connection");
+    }
+  }, []);
 
   function showList(list: ResponseList) {
     setRsvpFilter(list);
@@ -71,7 +81,8 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
 
   useEffect(() => {
     load();
-  }, [load]);
+    void checkWhatsApp();
+  }, [load, checkWhatsApp]);
 
   // Live results: refresh every 10 seconds while the tab is visible.
   useEffect(() => {
@@ -104,15 +115,16 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
   const s = event.stats;
   return (
     <div className="space-y-6">
+      {/* Order of the page, top to bottom: header with the WhatsApp connection, counters and
+          responses, the message, the guests with the send bar, then import and advanced. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link href="/admin/invitations" className="text-sm text-blue-600 hover:underline">Back to invitations</Link>
         <span className="text-xs text-gray-500" aria-live="off">
           <span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-1 align-middle" />
           Live, refreshes every 10 s{updatedAt ? `. Updated ${updatedAt.toLocaleTimeString()}` : ""}
-          {" "}<Link href="/admin/invitations/settings" className="text-blue-600 hover:underline ml-2">WhatsApp settings</Link>
         </span>
       </div>
-      <EventHeader key={`${event.id}-${event.title}-${event.status}-${event.startsAt}`} event={event} onChange={load} notify={setToast} />
+      <EventHeader key={`${event.id}-${event.title}-${event.status}-${event.startsAt}-${event.cardImage}`} event={event} whatsapp={whatsapp} onChange={load} notify={setToast} />
 
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3" aria-label="RSVP results">
         <StatCard label="Invited" value={s.invited} />
@@ -130,9 +142,17 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
 
       <ResponsesPanel event={event} invitees={invitees} active={activeList} onActiveChange={setActiveList} />
 
-      <InviteeTable event={event} invitees={invitees} templates={templates} rsvpFilter={rsvpFilter} onRsvpFilterChange={setRsvpFilter} onChange={load} notify={setToast} />
+      <MessagePanel event={event} templates={templates} invitees={invitees} onChange={load} notify={setToast} />
+
+      <InviteeTable event={event} invitees={invitees} whatsapp={whatsapp} onCheckWhatsApp={checkWhatsApp} rsvpFilter={rsvpFilter} onRsvpFilterChange={setRsvpFilter} onChange={load} notify={setToast} />
       <ImportPanel eventId={id} onDone={load} notify={setToast} />
-      <TemplatePanel event={event} templates={templates} onChange={load} notify={setToast} />
+
+      <details className="bg-white rounded-lg shadow">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-gray-700">Advanced: all message templates</summary>
+        <div className="border-t border-gray-100">
+          <TemplatePanel event={event} templates={templates} onChange={load} notify={setToast} />
+        </div>
+      </details>
 
       <div className="pt-2">
         <button onClick={deleteEvent} className="px-4 py-2 rounded text-sm font-medium bg-red-600 text-white hover:bg-red-700">Delete event</button>
