@@ -49,6 +49,12 @@ enum InviteChannel {
   MANUAL
 }
 
+enum InviteMessageStatus {
+  READY
+  SENT
+  FAILED
+}
+
 model AdminUser {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -374,7 +380,10 @@ model InviteEvent {
   description   String        @default("")
   descriptionAr String        @default("")
   status        InviteStatus  @default(DRAFT)
+  /// Set while an automated send is running for this event (serialises sends).
+  sendLockedUntil DateTime?
   invitees      Invitee[]
+  messages      InviteMessage[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 }
@@ -394,6 +403,9 @@ model Invitee {
   respondedAt DateTime?
   sentAt      DateTime?
   sentVia     InviteChannel?
+  /// Sheet tab the guest was imported from (empty for manual or CSV).
+  sourceTab   String         @default("")
+  message     InviteMessage?
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
@@ -403,10 +415,64 @@ model Invitee {
 }
 
 model InviteTemplate {
-  id        String   @id @default(cuid())
-  name      String
-  language  Locale   @default(EN)
-  body      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String          @id @default(cuid())
+  name          String
+  language      Locale          @default(EN)
+  body          String
+  /// One active template per language is used by Prepare and Send.
+  isActive      Boolean         @default(false)
+  /// Image sent with the caption. The image itself lives in Google Drive or at
+  /// a pasted URL, never in the database.
+  mediaUrl      String          @default("")
+  mediaDriveId  String          @default("")
+  mediaName     String          @default("")
+  mediaMimeType String          @default("")
+  messages      InviteMessage[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+/// One current outgoing message per guest. Status is READY until the provider
+/// accepts it (SENT) or rejects it (FAILED, with a redacted error).
+model InviteMessage {
+  id                  String              @id @default(cuid())
+  eventId             String
+  event               InviteEvent         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  inviteeId           String              @unique
+  invitee             Invitee             @relation(fields: [inviteeId], references: [id], onDelete: Cascade)
+  templateId          String?
+  template            InviteTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  body                String
+  status              InviteMessageStatus @default(READY)
+  provider            String              @default("")
+  providerMessageId   String              @default("")
+  error               String              @default("")
+  sentAt              DateTime?
+  attempts            Int                 @default(0)
+  recipientName       String              @default("")
+  recipientPhone      String              @default("")
+  recipientSnapshotAt DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@index([eventId, status])
+}
+
+/// Single row (id = 'main'). Secret columns hold AES-256-GCM ciphertext
+/// (see src/lib/invite-crypto.ts) and are never returned by any API.
+model InviteSettings {
+  id               String   @id @default("main")
+  provider         String   @default("manual")
+  graphVersion     String   @default("v23.0")
+  phoneNumberId    String   @default("")
+  senderPhone      String   @default("")
+  bridgeUrl        String   @default("")
+  openwaApiUrl     String   @default("")
+  accessTokenEnc   String   @default("")
+  bridgeTokenEnc   String   @default("")
+  openwaApiKeyEnc  String   @default("")
+  verifyTokenEnc   String   @default("")
+  appSecretEnc     String   @default("")
+  inboundSecretEnc String   @default("")
+  updatedAt        DateTime @updatedAt
 }

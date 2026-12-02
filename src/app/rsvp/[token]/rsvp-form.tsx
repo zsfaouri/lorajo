@@ -62,6 +62,8 @@ type Props = {
   eventDescription: string;
   closed: boolean;
   initial: { rsvp: "PENDING" | "YES" | "NO"; partySize: number; note: string };
+  /** From ?response=YES or ?response=NO in the WhatsApp links: the button is selected, the guest still taps Confirm. */
+  preselect?: Answer | null;
 };
 
 export function RsvpForm(props: Props) {
@@ -70,8 +72,9 @@ export function RsvpForm(props: Props) {
   const [saved, setSaved] = useState<{ rsvp: Answer; partySize: number } | null>(
     props.initial.rsvp === "PENDING" ? null : { rsvp: props.initial.rsvp, partySize: props.initial.partySize },
   );
-  const [editing, setEditing] = useState(false);
-  const [choice, setChoice] = useState<Answer | null>(null);
+  const wantsChange = Boolean(props.preselect && props.initial.rsvp !== "PENDING" && props.preselect !== props.initial.rsvp);
+  const [editing, setEditing] = useState(wantsChange);
+  const [choice, setChoice] = useState<Answer | null>(props.preselect ?? null);
   const [partySize, setPartySize] = useState(props.initial.partySize || 1);
   const [note, setNote] = useState(props.initial.note);
   const [busy, setBusy] = useState(false);

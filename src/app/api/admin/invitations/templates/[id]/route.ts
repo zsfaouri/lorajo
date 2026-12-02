@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 
 import { ApiError, logAudit } from "@/lib/api-helpers";
-import { idParam, inviteAdmin, parseLanguage, readJsonObject, str } from "@/lib/invite-api";
+import { idParam, inviteAdmin, readJsonObject } from "@/lib/invite-api";
+import { pickTemplateData } from "@/lib/invite-templates";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -9,21 +10,21 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
   const id = (await params).id;
   return inviteAdmin(async ({ prisma, email }) => {
     const templateId = idParam(id);
-    const body = await readJsonObject(req);
-    const data: { name?: string; language?: "EN" | "AR"; body?: string } = {};
-    const name = str(body, "name", { max: 100, label: "Name" });
-    if (name !== undefined) {
-      if (!name) throw new ApiError(400, "Name is required");
-      data.name = name;
-    }
-    if ("language" in body) data.language = parseLanguage(body.language);
-    const text = str(body, "body", { max: 2000, label: "Message" });
-    if (text !== undefined) {
-      if (!text) throw new ApiError(400, "Message is required");
-      data.body = text;
-    }
-    if (Object.keys(data).length === 0) throw new ApiError(400, "Nothing to update");
-    const template = await prisma.inviteTemplate.update({ where: { id: templateId }, data });
+    const { data, isActive } = pickTemplateData(await readJsonObject(req), "update");
+    const current = await prisma.inviteTemplate.findUnique({ where: { id: templateId }, select: { language: true, isActive: true } });
+    if (!current) throw new ApiError(404, "Not found");
+
+    const language = data.language ?? current.language;
+    const wantsActive = isActive ?? (data.language && data.language !== current.language ? false : current.isActive);
+    const patch = { ...data, isActive: wantsActive };
+    const template = wantsActive
+      ? (
+          await prisma.$transaction([
+            prisma.inviteTemplate.updateMany({ where: { language, isActive: true, NOT: { id: templateId } }, data: { isActive: false } }),
+            prisma.inviteTemplate.update({ where: { id: templateId }, data: patch }),
+          ])
+        )[1]
+      : await prisma.inviteTemplate.update({ where: { id: templateId }, data: patch });
     await logAudit(prisma, { action: "UPDATE", entity: "InviteTemplate", entityId: templateId, metadata: { email } });
     return template;
   });

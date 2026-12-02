@@ -1,7 +1,9 @@
 import type { LanguageValue } from "@/lib/invite-types";
 
-export const PLACEHOLDERS = ["name", "event", "date", "location", "rsvp_link"] as const;
+export const PLACEHOLDERS = ["name", "event", "date", "location", "rsvp_link", "attending_link", "not_attending_link", "phone"] as const;
 export type PlaceholderName = (typeof PLACEHOLDERS)[number];
+
+const PLACEHOLDER_RE = new RegExp(`\\{\\{\\s*(${PLACEHOLDERS.join("|")})\\s*\\}\\}`, "g");
 
 /**
  * Single-pass replacement: values are inserted literally and are never
@@ -9,7 +11,31 @@ export type PlaceholderName = (typeof PLACEHOLDERS)[number];
  * Unknown placeholders are left untouched.
  */
 export function renderTemplate(body: string, values: Record<PlaceholderName, string>): string {
-  return body.replace(/\{\{\s*(name|event|date|location|rsvp_link)\s*\}\}/g, (_m, key: PlaceholderName) => values[key]);
+  return body.replace(PLACEHOLDER_RE, (_m, key: PlaceholderName) => values[key]);
+}
+
+/**
+ * Values for every placeholder of one guest. `base` is the public site URL
+ * without a trailing slash. attending_link and not_attending_link open the
+ * RSVP page with the answer preselected (the guest still taps Confirm).
+ */
+export function templateValuesFor(
+  invitee: { name: string; phone: string | null; token: string; language: LanguageValue },
+  event: EventTextSource,
+  base: string,
+): Record<PlaceholderName, string> {
+  const v = eventValuesFor(event, invitee.language);
+  const link = `${base.replace(/\/+$/, "")}/rsvp/${invitee.token}`;
+  return {
+    name: invitee.name,
+    event: v.event,
+    date: v.date,
+    location: v.location,
+    rsvp_link: link,
+    attending_link: `${link}?response=YES`,
+    not_attending_link: `${link}?response=NO`,
+    phone: invitee.phone ?? "",
+  };
 }
 
 /** Click-to-chat URL. With no phone it opens WhatsApp's chat picker. */

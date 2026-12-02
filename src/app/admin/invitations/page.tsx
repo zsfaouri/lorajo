@@ -67,9 +67,12 @@ export default function InvitationsPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Invitations</h1>
-        <button onClick={() => setShowForm((v) => !v)} className={primaryBtn}>
-          {showForm ? "Cancel" : "New Event"}
-        </button>
+        <div className="flex gap-2">
+          <Link href="/admin/invitations/settings" className={secondaryBtn}>WhatsApp settings</Link>
+          <button onClick={() => setShowForm((v) => !v)} className={primaryBtn}>
+            {showForm ? "Cancel" : "New Event"}
+          </button>
+        </div>
       </div>
 
       {showForm && (

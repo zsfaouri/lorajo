@@ -74,9 +74,9 @@ function normalizeHeader(h: string): string {
 }
 
 const HEADER_ALIASES: Record<InviteField, string[]> = {
-  name: ["name", "fullname", "guest", "guestname", "الاسم", "اسم", "الاسمالكامل", "اسمالضيف"],
+  name: ["name", "fullname", "guest", "guestname", "contact", "invitee", "الاسم", "اسم", "الاسمالكامل", "اسمالضيف", "الضيف", "المدعو"],
   phone: [
-    "phone", "phonenumber", "mobile", "mobilenumber", "whatsapp", "whatsappnumber", "tel", "cell",
+    "phone", "phonenumber", "mobile", "mobilenumber", "whatsapp", "whatsappnumber", "tel", "telephone", "cell", "number", "contactnumber", "رقم",
     "رقمالهاتف", "الهاتف", "هاتف", "الجوال", "رقمالجوال", "جوال", "واتساب", "واتسااب", "رقمالواتساب",
     "موبايل", "الموبايل", "رقمالموبايل",
   ],
@@ -104,6 +104,8 @@ export function mapHeaders(header: string[]): Partial<Record<InviteField, number
 /* ------------------------------------------------------------------ */
 
 export type ParsedRow = {
+  /** Sheet tab the row came from (empty for pasted CSV). */
+  sourceTab?: string;
   line: number; // 1-based line number in the source (header is line 1)
   name: string;
   phone: string | null;
@@ -118,6 +120,8 @@ export type ParseResult = {
   invalid: RowProblem[];
   skipped: RowProblem[];
   headerError: string | null;
+  /** True when the header was not recognised and the name and phone columns were guessed from the data. */
+  columnsGuessed: boolean;
 };
 
 export const MAX_IMPORT_ROWS = 2000;
@@ -141,14 +145,60 @@ export type ParseOptions = {
   existingEmails?: Set<string>;
 };
 
+/**
+ * Fallback when the header row is not recognised: the column where most cells
+ * look like phone numbers is the phone, the first other column with mostly
+ * text is the name. Only used when headers fail, and the preview says so.
+ */
+export function guessColumns(table: string[][]): Partial<Record<InviteField, number>> | null {
+  const data = table.slice(1, 61);
+  const width = Math.max(0, ...table.slice(0, 61).map((r) => r.length));
+  let phoneCol = -1;
+  let phoneScore = 0;
+  const textScore: number[] = [];
+  for (let c = 0; c < width; c++) {
+    let phones = 0;
+    let texts = 0;
+    let filled = 0;
+    for (const r of data) {
+      const v = (r[c] ?? "").trim();
+      if (!v) continue;
+      filled++;
+      const n = normalizePhone(v);
+      if (n && n.length >= 7) phones++;
+      else if (!EMAIL_RE.test(v) && v.length > 1) texts++;
+    }
+    textScore[c] = filled > 0 ? texts / filled : 0;
+    if (filled > 0 && phones / filled >= 0.5 && phones > phoneScore) {
+      phoneScore = phones;
+      phoneCol = c;
+    }
+  }
+  if (phoneCol < 0) return null;
+  const nameCol = textScore.findIndex((score, c) => c !== phoneCol && score >= 0.5);
+  if (nameCol < 0) return null;
+  return { name: nameCol, phone: phoneCol };
+}
+
 export function parseInviteeCsv(text: string, options: ParseOptions = {}): ParseResult {
-  const result: ParseResult = { rows: [], invalid: [], skipped: [], headerError: null };
-  const table = parseCsv(text);
+  return parseInviteeTable(parseCsv(text), options);
+}
+
+/** Same as parseInviteeCsv but for rows that are already split (for example from the Sheets API). */
+export function parseInviteeTable(table: string[][], options: ParseOptions = {}): ParseResult {
+  const result: ParseResult = { rows: [], invalid: [], skipped: [], headerError: null, columnsGuessed: false };
   if (table.length === 0) {
     result.headerError = "The file is empty.";
     return result;
   }
-  const cols = mapHeaders(table[0]);
+  let cols = mapHeaders(table[0]);
+  if (!cols || (cols.phone === undefined && cols.email === undefined)) {
+    const guess = guessColumns(table);
+    if (guess) {
+      cols = guess;
+      result.columnsGuessed = true;
+    }
+  }
   if (!cols) {
     result.headerError =
       "No Name column found. The first row must be a header with Name (or الاسم) and Phone or Email.";
@@ -243,6 +293,26 @@ export function parseInviteeCsv(text: string, options: ParseOptions = {}): Parse
  * the URL is not a docs.google.com spreadsheet link (blocks SSRF to anything
  * else).
  */
+export function sheetIdFromUrl(input: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(input.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.hostname !== "docs.google.com" || url.username || url.password) return null;
+  return url.pathname.match(/^\/spreadsheets\/d\/([A-Za-z0-9_-]{20,100})(?:\/|$)/)?.[1] ?? null;
+}
+
+export function sheetGidFromUrl(input: string): string | null {
+  try {
+    const url = new URL(input.trim());
+    return (url.hash.match(/gid=(\d{1,12})/) ?? url.search.match(/[?&]gid=(\d{1,12})/))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function sheetCsvUrl(input: string): string | null {
   let url: URL;
   try {

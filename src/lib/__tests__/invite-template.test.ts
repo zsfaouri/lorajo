@@ -10,7 +10,7 @@ import {
   toAmmanInputValue,
 } from "@/lib/invite-template";
 
-const values = { name: "Ahmad", event: "Spring Gathering", date: "Friday", location: "Luweibdeh", rsvp_link: "https://lorajo.org/rsvp/abc" };
+const values = { name: "Ahmad", event: "Spring Gathering", date: "Friday", location: "Luweibdeh", rsvp_link: "https://lorajo.org/rsvp/abc", attending_link: "https://lorajo.org/rsvp/abc?response=YES", not_attending_link: "https://lorajo.org/rsvp/abc?response=NO", phone: "962791234567" };
 
 describe("renderTemplate", () => {
   it("fills every placeholder, with optional spaces", () => {
@@ -65,5 +65,34 @@ describe("event date helpers", () => {
     const ev = { title: "Gathering", titleAr: "لقاء", startsAt: null, location: "Amman", locationAr: "" };
     expect(eventValuesFor(ev, "AR")).toMatchObject({ event: "لقاء", location: "Amman" });
     expect(eventValuesFor(ev, "EN")).toMatchObject({ event: "Gathering", location: "Amman" });
+  });
+});
+
+describe("second pass placeholders", () => {
+  const invitee = { name: "Ahmad", phone: "962791234567", token: "AbCdEfGhIjKlMnOpQrStUvWx", language: "EN" as const };
+  const event = { title: "Spring", titleAr: "", startsAt: null, location: "Hall", locationAr: "" };
+  it("builds the plain and the attending and not attending links", async () => {
+    const { templateValuesFor } = await import("@/lib/invite-template");
+    const v = templateValuesFor(invitee, event, "https://lorajo.org/");
+    expect(v.rsvp_link).toBe("https://lorajo.org/rsvp/AbCdEfGhIjKlMnOpQrStUvWx");
+    expect(v.attending_link).toBe(`${v.rsvp_link}?response=YES`);
+    expect(v.not_attending_link).toBe(`${v.rsvp_link}?response=NO`);
+    expect(v.phone).toBe("962791234567");
+  });
+  it("supports the old and the new placeholders in one template", async () => {
+    const { templateValuesFor, renderTemplate } = await import("@/lib/invite-template");
+    const out = renderTemplate("{{name}} {{rsvp_link}} | {{attending_link}} | {{ not_attending_link }} | {{phone}}", templateValuesFor(invitee, event, "https://lorajo.org"));
+    expect(out).toBe(
+      "Ahmad https://lorajo.org/rsvp/AbCdEfGhIjKlMnOpQrStUvWx | https://lorajo.org/rsvp/AbCdEfGhIjKlMnOpQrStUvWx?response=YES | https://lorajo.org/rsvp/AbCdEfGhIjKlMnOpQrStUvWx?response=NO | 962791234567",
+    );
+  });
+  it("a guest name cannot inject a placeholder or a link", async () => {
+    const { templateValuesFor, renderTemplate } = await import("@/lib/invite-template");
+    const out = renderTemplate("Hi {{name}} {{attending_link}}", templateValuesFor({ ...invitee, name: "{{not_attending_link}}" }, event, "https://lorajo.org"));
+    expect(out.startsWith("Hi {{not_attending_link}} ")).toBe(true);
+  });
+  it("lists the new placeholders for the editor", async () => {
+    const { PLACEHOLDERS } = await import("@/lib/invite-template");
+    expect(PLACEHOLDERS).toEqual(expect.arrayContaining(["name", "event", "date", "location", "rsvp_link", "attending_link", "not_attending_link"]));
   });
 });

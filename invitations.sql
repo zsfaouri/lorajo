@@ -1,6 +1,7 @@
 -- LORA Invitations and RSVP: raw SQL migration (Supabase SQL editor or psql).
 -- Safe to run more than once. Matches the Prisma models InviteEvent, Invitee,
--- InviteTemplate in prisma/schema.prisma. Run this BEFORE deploying the code.
+-- InviteTemplate, InviteMessage, InviteSettings in prisma/schema.prisma.
+-- Run this BEFORE deploying the code.
 -- The "Locale" enum (EN, AR) already exists and is reused for invitee language.
 
 BEGIN;
@@ -135,5 +136,100 @@ VALUES (
   CURRENT_TIMESTAMP
 )
 ON CONFLICT ("id") DO NOTHING;
+
+-- ===========================================================================
+-- Part 2: automated WhatsApp sending, message status, provider settings
+-- ===========================================================================
+
+DO $$ BEGIN
+  CREATE TYPE "InviteMessageStatus" AS ENUM ('READY', 'SENT', 'FAILED');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Send lock (serialises automated sends per event) and sheet tab of origin
+ALTER TABLE "InviteEvent" ADD COLUMN IF NOT EXISTS "sendLockedUntil" TIMESTAMP(3);
+ALTER TABLE "Invitee" ADD COLUMN IF NOT EXISTS "sourceTab" TEXT NOT NULL DEFAULT '';
+
+-- Template: active flag and image reference. Images are NOT stored in the
+-- database: they live in Google Drive (mediaDriveId) or at a pasted URL.
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "isActive" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "mediaUrl" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "mediaDriveId" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "mediaName" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "mediaMimeType" TEXT NOT NULL DEFAULT '';
+
+-- At most one active template per language
+CREATE UNIQUE INDEX IF NOT EXISTS "InviteTemplate_language_active_key"
+  ON "InviteTemplate"("language") WHERE "isActive";
+
+-- Make the seeded defaults active when a language has no active template yet
+UPDATE "InviteTemplate" t SET "isActive" = true
+WHERE t."id" IN ('tpl_default_en', 'tpl_default_ar')
+  AND NOT EXISTS (SELECT 1 FROM "InviteTemplate" o WHERE o."language" = t."language" AND o."isActive");
+
+-- InviteMessage: one current outgoing message per guest
+CREATE TABLE IF NOT EXISTS "InviteMessage" (
+    "id" TEXT NOT NULL,
+    "eventId" TEXT NOT NULL,
+    "inviteeId" TEXT NOT NULL,
+    "templateId" TEXT,
+    "body" TEXT NOT NULL,
+    "status" "InviteMessageStatus" NOT NULL DEFAULT 'READY',
+    "provider" TEXT NOT NULL DEFAULT '',
+    "providerMessageId" TEXT NOT NULL DEFAULT '',
+    "error" TEXT NOT NULL DEFAULT '',
+    "sentAt" TIMESTAMP(3),
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "recipientName" TEXT NOT NULL DEFAULT '',
+    "recipientPhone" TEXT NOT NULL DEFAULT '',
+    "recipientSnapshotAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "InviteMessage_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "InviteMessage_inviteeId_key" ON "InviteMessage"("inviteeId");
+CREATE INDEX IF NOT EXISTS "InviteMessage_eventId_status_idx" ON "InviteMessage"("eventId", "status");
+
+DO $$ BEGIN
+  ALTER TABLE "InviteMessage" ADD CONSTRAINT "InviteMessage_eventId_fkey"
+    FOREIGN KEY ("eventId") REFERENCES "InviteEvent"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "InviteMessage" ADD CONSTRAINT "InviteMessage_inviteeId_fkey"
+    FOREIGN KEY ("inviteeId") REFERENCES "Invitee"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "InviteMessage" ADD CONSTRAINT "InviteMessage_templateId_fkey"
+    FOREIGN KEY ("templateId") REFERENCES "InviteTemplate"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- InviteSettings: single row. The *Enc columns hold AES-256-GCM ciphertext
+-- written by the application ("v1:" + base64url). No plaintext secret is stored.
+CREATE TABLE IF NOT EXISTS "InviteSettings" (
+    "id" TEXT NOT NULL DEFAULT 'main',
+    "provider" TEXT NOT NULL DEFAULT 'manual',
+    "graphVersion" TEXT NOT NULL DEFAULT 'v23.0',
+    "phoneNumberId" TEXT NOT NULL DEFAULT '',
+    "senderPhone" TEXT NOT NULL DEFAULT '',
+    "bridgeUrl" TEXT NOT NULL DEFAULT '',
+    "openwaApiUrl" TEXT NOT NULL DEFAULT '',
+    "accessTokenEnc" TEXT NOT NULL DEFAULT '',
+    "bridgeTokenEnc" TEXT NOT NULL DEFAULT '',
+    "openwaApiKeyEnc" TEXT NOT NULL DEFAULT '',
+    "verifyTokenEnc" TEXT NOT NULL DEFAULT '',
+    "appSecretEnc" TEXT NOT NULL DEFAULT '',
+    "inboundSecretEnc" TEXT NOT NULL DEFAULT '',
+    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "InviteSettings_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "InviteSettings_single_row" CHECK ("id" = 'main'),
+    CONSTRAINT "InviteSettings_provider_check" CHECK ("provider" IN ('manual', 'meta', 'personal', 'openwa'))
+);
+
+ALTER TABLE "InviteMessage" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "InviteSettings" ENABLE ROW LEVEL SECURITY;
 
 COMMIT;

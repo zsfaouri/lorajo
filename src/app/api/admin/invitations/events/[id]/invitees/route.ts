@@ -14,6 +14,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     // Admin-only: the token is returned so the UI can build copy-link buttons.
     return prisma.invitee.findMany({
       where: { eventId },
+      // The message body is not included here (it can be long); use render-message for a preview.
+      include: { message: { select: { id: true, status: true, provider: true, error: true, attempts: true, sentAt: true, recipientSnapshotAt: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 5000,
     });

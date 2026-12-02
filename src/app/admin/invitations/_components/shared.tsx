@@ -36,9 +36,53 @@ export type InviteeRow = {
   respondedAt: string | null;
   sentAt: string | null;
   sentVia: Channel | null;
+  sourceTab: string;
+  message: MessageRow | null;
 };
 
-export type TemplateRow = { id: string; name: string; language: Language; body: string };
+export type MessageStatus = "READY" | "SENT" | "FAILED";
+export type MessageRow = { id: string; status: MessageStatus; provider: string; error: string; attempts: number; sentAt: string | null; recipientSnapshotAt: string | null };
+
+export type TemplateRow = {
+  id: string;
+  name: string;
+  language: Language;
+  body: string;
+  isActive: boolean;
+  mediaUrl: string;
+  mediaDriveId: string;
+  mediaName: string;
+  mediaMimeType: string;
+};
+
+export type Provider = "manual" | "meta" | "personal" | "openwa";
+
+export type ProviderStatusRow = {
+  provider: Provider;
+  configured: boolean;
+  state: string;
+  qrDataUrl: string;
+  accountPhone: string;
+  displayName: string;
+  error: string;
+  mode: "cloud" | "bridge" | "manual";
+  throttleMs: number;
+  maxBatch: number;
+  webhooks: { meta: string; inbound: string };
+};
+
+export function messageChip(status: MessageStatus | "NONE") {
+  switch (status) {
+    case "SENT":
+      return "bg-green-100 text-green-800";
+    case "FAILED":
+      return "bg-red-100 text-red-800";
+    case "READY":
+      return "bg-blue-100 text-blue-800";
+    default:
+      return "bg-gray-100 text-gray-600";
+  }
+}
 
 export const inputClass =
   "w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500";

@@ -17,8 +17,18 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-export default async function RsvpPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function RsvpPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ response?: string | string[] }>;
+}) {
   const { token } = await params;
+  const rawResponse = (await searchParams).response;
+  const wanted = (Array.isArray(rawResponse) ? rawResponse[0] : rawResponse)?.toUpperCase();
+  // Only a preselection. Opening a link never records an answer by itself.
+  const preselect = wanted === "YES" || wanted === "NO" ? wanted : null;
 
   const h = await headers();
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "local";
@@ -57,6 +67,7 @@ export default async function RsvpPage({ params }: { params: Promise<{ token: st
       eventLocation={v.location}
       eventDescription={description}
       closed={invitee.event.status === "CLOSED"}
+      preselect={preselect}
       initial={{ rsvp: invitee.rsvp, partySize: invitee.partySize, note: invitee.note }}
     />
   );

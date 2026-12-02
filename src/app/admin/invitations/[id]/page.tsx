@@ -26,6 +26,7 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -38,6 +39,7 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
       setInvitees(inv);
       setTemplates(tpl);
       setFailed(false);
+      setUpdatedAt(new Date());
     } catch {
       setFailed(true);
     } finally {
@@ -47,6 +49,14 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  // Live results: refresh every 10 seconds while the tab is visible.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 10_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   async function deleteEvent() {
@@ -72,16 +82,28 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
   const s = event.stats;
   return (
     <div className="space-y-6">
-      <Link href="/admin/invitations" className="text-sm text-blue-600 hover:underline">Back to invitations</Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link href="/admin/invitations" className="text-sm text-blue-600 hover:underline">Back to invitations</Link>
+        <span className="text-xs text-gray-500" aria-live="off">
+          <span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-1 align-middle" />
+          Live, refreshes every 10 s{updatedAt ? `. Updated ${updatedAt.toLocaleTimeString()}` : ""}
+          {" "}<Link href="/admin/invitations/settings" className="text-blue-600 hover:underline ml-2">WhatsApp settings</Link>
+        </span>
+      </div>
       <EventHeader key={`${event.id}-${event.title}-${event.status}-${event.startsAt}`} event={event} onChange={load} notify={setToast} />
 
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3" aria-label="RSVP results">
         <StatCard label="Invited" value={s.invited} />
         <StatCard label="Sent" value={s.sent} />
         <StatCard label="Attending" value={s.yes} />
         <StatCard label="Not attending" value={s.no} />
         <StatCard label="Pending" value={s.pending} />
         <StatCard label="Guests attending" value={s.guestsAttending} />
+      </div>
+      <div className="grid grid-cols-3 gap-3" aria-label="Message status">
+        <StatCard label="Messages ready" value={invitees.filter((i) => i.message?.status === "READY").length} />
+        <StatCard label="Messages sent" value={invitees.filter((i) => i.message?.status === "SENT").length} />
+        <StatCard label="Messages failed" value={invitees.filter((i) => i.message?.status === "FAILED").length} />
       </div>
 
       <InviteeTable event={event} invitees={invitees} templates={templates} onChange={load} notify={setToast} />

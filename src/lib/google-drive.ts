@@ -335,3 +335,20 @@ export async function listDriveImages(
 export function driveFileUrl(fileId: string, width = 2000): string {
   return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`;
 }
+
+/**
+ * Downloads a Drive file's bytes through the service account (works for files
+ * that are not public). Returns null when Drive is not configured. Throws when
+ * the file is larger than maxBytes.
+ */
+export async function downloadGoogleDriveFile(fileId: string, maxBytes: number): Promise<Buffer | null> {
+  const drive = await getDriveClient();
+  if (!drive) return null;
+  const response = await drive.files.get(
+    { fileId, alt: "media", supportsAllDrives: true },
+    { responseType: "arraybuffer", timeout: 20_000, maxContentLength: maxBytes },
+  );
+  const bytes = Buffer.from(response.data as ArrayBuffer);
+  if (bytes.length > maxBytes) throw new Error("File is too large");
+  return bytes;
+}

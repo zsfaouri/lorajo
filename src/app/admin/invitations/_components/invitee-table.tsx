@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 
-import { api, inputClass, primaryBtn, secondaryBtn, smallBtn, statusBadge, type Channel, type InviteEventRow, type InviteeRow, type Language, type Rsvp, type TemplateRow } from "./shared";
+import { SendPanel } from "./send-panel";
+import { api, inputClass, messageChip, primaryBtn, secondaryBtn, smallBtn, statusBadge, type Channel, type InviteEventRow, type InviteeRow, type Language, type Rsvp, type TemplateRow } from "./shared";
 import { InviteeForm } from "./invitee-form";
 
 type RenderResult = { message: string; rsvpLink: string; waUrl: string | null; hasPhone: boolean };
@@ -23,7 +24,7 @@ export function InviteeTable({
   const [search, setSearch] = useState("");
   const [rsvpFilter, setRsvpFilter] = useState<"ALL" | Rsvp>("ALL");
   const [langFilter, setLangFilter] = useState<"ALL" | Language>("ALL");
-  const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT">("ALL");
+  const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT" | "FAILED">("ALL");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function InviteeTable({
       if (langFilter !== "ALL" && i.language !== langFilter) return false;
       if (sentFilter === "SENT" && !i.sentAt) return false;
       if (sentFilter === "NOT_SENT" && i.sentAt) return false;
+      if (sentFilter === "FAILED" && i.message?.status !== "FAILED") return false;
       if (q && !`${i.name} ${i.phone ?? ""} ${i.email ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -146,12 +148,37 @@ export function InviteeTable({
         <h2 className="text-lg font-semibold text-gray-900">Guests ({invitees.length})</h2>
         <div className="flex flex-wrap gap-2">
           <button onClick={() => setAdding((v) => !v)} className={secondaryBtn}>{adding ? "Close form" : "Add person"}</button>
-          <a href={`/api/admin/invitations/events/${event.id}/export`} className={secondaryBtn}>Export CSV</a>
-          <button onClick={() => setBulkOpen((v) => !v)} disabled={selected.size === 0} className={primaryBtn}>
+          <select
+            className="border border-gray-300 rounded px-2 py-2 text-sm"
+            value=""
+            aria-label="Export"
+            onChange={(e) => {
+              if (e.target.value) window.location.href = `/api/admin/invitations/events/${event.id}/export${e.target.value === "ALL" ? "" : `?rsvp=${e.target.value}`}`;
+            }}
+          >
+            <option value="">Export CSV...</option>
+            <option value="ALL">All guests</option>
+            <option value="YES">Attending</option>
+            <option value="NO">Not attending</option>
+            <option value="PENDING">No response</option>
+          </select>
+          <a href={`/api/admin/invitations/events/${event.id}/backup`} className={secondaryBtn} title="Full JSON copy of this event, its guests and messages">Backup (JSON)</a>
+          <button onClick={() => setBulkOpen((v) => !v)} disabled={selected.size === 0} className={secondaryBtn} title="Only records that you already sent the invitation yourself">
             Mark selected as sent ({selected.size})
           </button>
         </div>
       </div>
+
+      <SendPanel
+        eventId={event.id}
+        eventOpen={event.status === "OPEN"}
+        selected={Array.from(selected)}
+        invitees={invitees}
+        failedCount={invitees.filter((i) => i.message?.status === "FAILED").length}
+        onChange={onChange}
+        notify={notify}
+        onDone={() => setSelected(new Set())}
+      />
 
       {adding && (
         <div className="border border-gray-100 rounded p-3 mb-3 bg-gray-50">
@@ -200,10 +227,11 @@ export function InviteeTable({
           <option value="EN">English</option>
           <option value="AR">Arabic</option>
         </select>
-        <select className={inputClass} value={sentFilter} onChange={(e) => setSentFilter(e.target.value as "ALL" | "SENT" | "NOT_SENT")}>
+        <select className={inputClass} value={sentFilter} onChange={(e) => setSentFilter(e.target.value as "ALL" | "SENT" | "NOT_SENT" | "FAILED")}>
           <option value="ALL">Sent and not sent</option>
           <option value="SENT">Sent</option>
           <option value="NOT_SENT">Not sent</option>
+          <option value="FAILED">Send failed</option>
         </select>
       </div>
 
@@ -212,7 +240,7 @@ export function InviteeTable({
           <label key={lang} className="flex items-center gap-2">
             <span className="whitespace-nowrap">{lang === "EN" ? "English template" : "Arabic template"}</span>
             <select className={inputClass} value={tpl[lang]} onChange={(e) => setTpl({ ...tpl, [lang]: e.target.value })}>
-              <option value="">Default (first {lang} template)</option>
+              <option value="">Active {lang} template</option>
               {tplOptions(lang).map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
@@ -229,7 +257,7 @@ export function InviteeTable({
             <thead>
               <tr className="border-b border-gray-200 bg-gray-50">
                 <th className="px-3 py-3"><input type="checkbox" checked={allVisibleSelected} onChange={toggleAll} aria-label="Select all visible" /></th>
-                {["Name", "Phone", "Lang", "RSVP", "Guests", "Sent", ""].map((h) => (
+                {["Name", "Phone", "Lang", "RSVP", "Guests", "Message", ""].map((h) => (
                   <th key={h} className="text-left px-3 py-3 font-medium text-gray-700 whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -238,7 +266,7 @@ export function InviteeTable({
               {filtered.map((i) =>
                 editingId === i.id ? (
                   <tr key={i.id} className="border-b border-gray-100 bg-gray-50">
-                    <td colSpan={8} className="p-3">
+                    <td colSpan={9} className="p-3">
                       <InviteeForm eventId={event.id} invitee={i} onCancel={() => setEditingId(null)} onDone={() => { setEditingId(null); onChange(); }} notify={notify} />
                     </td>
                   </tr>
@@ -255,11 +283,22 @@ export function InviteeTable({
                     <td className="px-3 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusBadge(i.rsvp)}`}>{i.rsvp}</span></td>
                     <td className="px-3 py-3 text-gray-600">{i.rsvp === "YES" ? i.partySize : "-"}</td>
                     <td className="px-3 py-3 text-gray-600 whitespace-nowrap">
-                      {i.sentAt ? (
-                        <span title={new Date(i.sentAt).toLocaleString()}>Sent{i.sentVia ? ` (${i.sentVia.toLowerCase()})` : ""}</span>
-                      ) : (
-                        "Not sent"
-                      )}
+                      {(() => {
+                        const m = i.message;
+                        const status = m?.status ?? (i.sentAt ? "SENT" : "NONE");
+                        const tip = m?.error
+                          ? m.error
+                          : i.sentAt
+                            ? `Sent ${new Date(i.sentAt).toLocaleString()}${i.sentVia ? ` (${i.sentVia.toLowerCase()})` : ""}`
+                            : m
+                              ? `Prepared${m.attempts ? `, ${m.attempts} attempt(s)` : ""}`
+                              : "Not prepared";
+                        return (
+                          <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${messageChip(status)}`} title={tip}>
+                            {status === "NONE" ? "NOT PREPARED" : status}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap gap-1.5">
