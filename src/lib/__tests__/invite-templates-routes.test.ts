@@ -108,6 +108,19 @@ describe("import, export and backup routes", () => {
     expect(findMany.mock.calls[0][0].where).toEqual({ eventId: "abcdef123456", rsvp: "YES" });
     expect(res.headers.get("content-disposition")).toContain("-yes.csv");
     expect(await res.text()).toContain("Message status");
+    // The per-list Export CSV buttons on the Responses panel.
+    for (const [filter, suffix] of [["NO", "-no.csv"], ["PENDING", "-pending.csv"]] as const) {
+      findMany.mockClear();
+      const r = await GET(req(null, "GET", `http://x/e?rsvp=${filter}`), ctx);
+      expect(r.status).toBe(200);
+      expect(findMany.mock.calls[0][0].where).toEqual({ eventId: "abcdef123456", rsvp: filter });
+      expect(r.headers.get("content-disposition")).toContain(suffix);
+    }
+    findMany.mockClear();
+    const all = await GET(req(null, "GET", "http://x/e?rsvp=ALL"), ctx);
+    expect(all.status).toBe(200);
+    expect(findMany.mock.calls[0][0].where).toEqual({ eventId: "abcdef123456" });
+    expect(all.headers.get("content-disposition")).toMatch(/rsvp-Spring\.csv/);
   });
 
   it("backup is a complete JSON download without lock fields or provider secrets", async () => {

@@ -17,7 +17,9 @@ export function renderTemplate(body: string, values: Record<PlaceholderName, str
 /**
  * Values for every placeholder of one guest. `base` is the public site URL
  * without a trailing slash. attending_link and not_attending_link open the
- * RSVP page with the answer preselected (the guest still taps Confirm).
+ * RSVP page with the answer in the query string; the page records it in the
+ * browser once loaded (one tap in WhatsApp) and the guest can still change it.
+ * rsvp_link opens the page with both buttons and records nothing by itself.
  */
 export function templateValuesFor(
   invitee: { name: string; phone: string | null; token: string; language: LanguageValue },
@@ -107,6 +109,6 @@ export function eventValuesFor(event: EventTextSource, language: LanguageValue) 
 
 /** Used when the database has no template for a language. */
 export const FALLBACK_TEMPLATES: Record<LanguageValue, string> = {
-  EN: "Dear {{name}},\n\nThe Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}}.\n\nDate: {{date}}\nLocation: {{location}}\n\nPlease let us know whether you can join us:\n{{rsvp_link}}\n\nWith kind regards,\nL.O.R.A",
-  AR: "عزيزي/عزيزتي {{name}}،\n\nيسر جمعية سكان جبل اللويبدة القدامى (لورا) أن تدعوكم لحضور {{event}}.\n\nالتاريخ: {{date}}\nالمكان: {{location}}\n\nنرجو تأكيد حضوركم أو الاعتذار عبر الرابط التالي:\n{{rsvp_link}}\n\nمع خالص التقدير،\nجمعية سكان جبل اللويبدة القدامى (لورا)",
+  EN: "Dear {{name}},\n\nThe Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}}.\n\nDate: {{date}}\nLocation: {{location}}\n\nTo reply, tap one link:\nAttending: {{attending_link}}\nNot attending: {{not_attending_link}}\n\nWith kind regards,\nL.O.R.A",
+  AR: "عزيزي/عزيزتي {{name}}،\n\nيسر جمعية سكان جبل اللويبدة القدامى (لورا) أن تدعوكم لحضور {{event}}.\n\nالتاريخ: {{date}}\nالمكان: {{location}}\n\nللرد اضغط على أحد الرابطين:\nسأحضر: {{attending_link}}\nأعتذر عن الحضور: {{not_attending_link}}\n\nمع خالص التقدير،\nجمعية سكان جبل اللويبدة القدامى (لورا)",
 };

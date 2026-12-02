@@ -92,7 +92,8 @@ ALTER TABLE "InviteEvent" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "Invitee" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "InviteTemplate" ENABLE ROW LEVEL SECURITY;
 
--- Default templates (placeholders: {{name}} {{event}} {{date}} {{location}} {{rsvp_link}})
+-- Default templates (placeholders: {{name}} {{event}} {{date}} {{location}} {{attending_link}} {{not_attending_link}} {{rsvp_link}} {{phone}})
+-- Both answer links are in the message: one tap records the answer, the guest can change it on the page.
 INSERT INTO "InviteTemplate" ("id", "name", "language", "body", "createdAt", "updatedAt")
 VALUES (
   'tpl_default_en',
@@ -105,8 +106,9 @@ The Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}
 Date: {{date}}
 Location: {{location}}
 
-Please let us know whether you can join us:
-{{rsvp_link}}
+To reply, tap one link:
+Attending: {{attending_link}}
+Not attending: {{not_attending_link}}
 
 With kind regards,
 L.O.R.A',
@@ -127,8 +129,9 @@ VALUES (
 التاريخ: {{date}}
 المكان: {{location}}
 
-نرجو تأكيد حضوركم أو الاعتذار عبر الرابط التالي:
-{{rsvp_link}}
+للرد اضغط على أحد الرابطين:
+سأحضر: {{attending_link}}
+أعتذر عن الحضور: {{not_attending_link}}
 
 مع خالص التقدير،
 جمعية سكان جبل اللويبدة القدامى (لورا)',
@@ -259,5 +262,56 @@ WHERE "id" IN ('tpl_default_en', 'tpl_default_ar') AND "cardEnabled" = false;
 -- Settings: add the card link as a line to the manual click-to-chat text (off by default,
 -- the RSVP page already shows the card).
 ALTER TABLE "InviteSettings" ADD COLUMN IF NOT EXISTS "includeCardLinkInText" BOOLEAN NOT NULL DEFAULT false;
+
+COMMIT;
+
+-- ===========================================================================
+-- Part 4: attending / not attending lists, one-tap answers
+-- ===========================================================================
+-- No schema change. Databases seeded before this part still have the old
+-- single-link wording in the two default templates; this rewrites them so the
+-- message offers both answers. Guarded: only while the body still contains
+-- {{rsvp_link}} and not {{attending_link}}, so an owner-edited template is
+-- never overwritten. Same statements as invitations-rsvp-lists.sql.
+
+BEGIN;
+
+UPDATE "InviteTemplate"
+SET "body" = 'Dear {{name}},
+
+The Luweibdeh Old Residents Association (L.O.R.A) warmly invites you to {{event}}.
+
+Date: {{date}}
+Location: {{location}}
+
+To reply, tap one link:
+Attending: {{attending_link}}
+Not attending: {{not_attending_link}}
+
+With kind regards,
+L.O.R.A',
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'tpl_default_en'
+  AND "body" LIKE '%{{rsvp_link}}%'
+  AND "body" NOT LIKE '%{{attending_link}}%';
+
+UPDATE "InviteTemplate"
+SET "body" = 'عزيزي/عزيزتي {{name}}،
+
+يسر جمعية سكان جبل اللويبدة القدامى (لورا) أن تدعوكم لحضور {{event}}.
+
+التاريخ: {{date}}
+المكان: {{location}}
+
+للرد اضغط على أحد الرابطين:
+سأحضر: {{attending_link}}
+أعتذر عن الحضور: {{not_attending_link}}
+
+مع خالص التقدير،
+جمعية سكان جبل اللويبدة القدامى (لورا)',
+    "updatedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'tpl_default_ar'
+  AND "body" LIKE '%{{rsvp_link}}%'
+  AND "body" NOT LIKE '%{{attending_link}}%';
 
 COMMIT;

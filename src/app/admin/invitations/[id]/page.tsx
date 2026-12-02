@@ -6,15 +6,28 @@ import Link from "next/link";
 import { EventHeader } from "../_components/event-header";
 import { ImportPanel } from "../_components/import-panel";
 import { InviteeTable } from "../_components/invitee-table";
+import { ResponsesPanel, type ResponseList } from "../_components/responses-panel";
 import { TemplatePanel } from "../_components/template-panel";
-import { Toast, api, type InviteEventRow, type InviteeRow, type TemplateRow } from "../_components/shared";
+import { Toast, api, type InviteEventRow, type InviteeRow, type Rsvp, type TemplateRow } from "../_components/shared";
 
-function StatCard({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="bg-white rounded-lg shadow p-4">
+function StatCard({ label, value, onClick, active, hint }: { label: string; value: number; onClick?: () => void; active?: boolean; hint?: string }) {
+  const body = (
+    <>
       <div className="text-xs uppercase tracking-wide text-gray-500">{label}</div>
       <div className="text-2xl font-bold text-gray-900 mt-1">{value}</div>
-    </div>
+    </>
+  );
+  if (!onClick) return <div className="bg-white rounded-lg shadow p-4">{body}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={hint}
+      aria-pressed={active}
+      className={`bg-white rounded-lg shadow p-4 text-left hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 ${active ? "ring-2 ring-gray-900" : ""}`}
+    >
+      {body}
+    </button>
   );
 }
 
@@ -27,6 +40,15 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
   const [failed, setFailed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  // Shared between the stat cards, the Responses lists and the guest table filter.
+  const [rsvpFilter, setRsvpFilter] = useState<"ALL" | Rsvp>("ALL");
+  const [activeList, setActiveList] = useState<ResponseList>("YES");
+
+  function showList(list: ResponseList) {
+    setRsvpFilter(list);
+    setActiveList(list);
+    document.getElementById("responses")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -95,10 +117,10 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
       <div className="grid grid-cols-2 md:grid-cols-6 gap-3" aria-label="RSVP results">
         <StatCard label="Invited" value={s.invited} />
         <StatCard label="Sent" value={s.sent} />
-        <StatCard label="Attending" value={s.yes} />
-        <StatCard label="Not attending" value={s.no} />
-        <StatCard label="Pending" value={s.pending} />
-        <StatCard label="Guests attending" value={s.guestsAttending} />
+        <StatCard label="Attending" value={s.yes} active={activeList === "YES" && rsvpFilter === "YES"} onClick={() => showList("YES")} hint="Show the attending list" />
+        <StatCard label="Not attending" value={s.no} active={activeList === "NO" && rsvpFilter === "NO"} onClick={() => showList("NO")} hint="Show the not attending list" />
+        <StatCard label="Pending" value={s.pending} active={activeList === "PENDING" && rsvpFilter === "PENDING"} onClick={() => showList("PENDING")} hint="Show who has not answered yet" />
+        <StatCard label="Guests attending" value={s.guestsAttending} onClick={() => showList("YES")} hint="Show the attending list" />
       </div>
       <div className="grid grid-cols-3 gap-3" aria-label="Message status">
         <StatCard label="Messages ready" value={invitees.filter((i) => i.message?.status === "READY").length} />
@@ -106,7 +128,9 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
         <StatCard label="Messages failed" value={invitees.filter((i) => i.message?.status === "FAILED").length} />
       </div>
 
-      <InviteeTable event={event} invitees={invitees} templates={templates} onChange={load} notify={setToast} />
+      <ResponsesPanel event={event} invitees={invitees} active={activeList} onActiveChange={setActiveList} />
+
+      <InviteeTable event={event} invitees={invitees} templates={templates} rsvpFilter={rsvpFilter} onRsvpFilterChange={setRsvpFilter} onChange={load} notify={setToast} />
       <ImportPanel eventId={id} onDone={load} notify={setToast} />
       <TemplatePanel event={event} templates={templates} onChange={load} notify={setToast} />
 

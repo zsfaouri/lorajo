@@ -8,6 +8,8 @@ import { CardEditor, type CardDraft } from "./card-editor";
 import { api, dangerBtn, inputClass, primaryBtn, secondaryBtn, smallBtn, type InviteEventRow, type Language, type TemplateRow } from "./shared";
 
 const SAMPLE_LINK = "https://example.org/rsvp/xxxxxxxxxxxxxxxxxxxxxxxx";
+// The two answer links first: the default messages offer both choices.
+const PLACEHOLDER_ORDER = ["attending_link", "not_attending_link", ...PLACEHOLDERS.filter((p) => p !== "attending_link" && p !== "not_attending_link")] as const;
 
 export function TemplatePanel({ event, templates, onChange, notify }: { event: InviteEventRow; templates: TemplateRow[]; onChange: () => void; notify: (m: string) => void }) {
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
@@ -177,14 +179,15 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
             onChange={(e) => setDraft({ ...draft, body: e.target.value })}
           />
           <div className="flex flex-wrap gap-1.5">
-            {PLACEHOLDERS.map((p) => (
+            {PLACEHOLDER_ORDER.map((p) => (
               <button key={p} type="button" onClick={() => setDraft({ ...draft, body: `${draft.body}{{${p}}}` })} className="px-2 py-0.5 rounded bg-gray-100 text-xs text-gray-700 hover:bg-gray-200 font-mono">
                 {`{{${p}}}`}
               </button>
             ))}
           </div>
           <p className="text-xs text-gray-500">
-            {"{{rsvp_link}}"} opens the RSVP page. {"{{attending_link}}"} and {"{{not_attending_link}}"} open it with that answer already selected; the guest still taps Confirm.
+            {"{{attending_link}}"} and {"{{not_attending_link}}"}: one tap in WhatsApp records that answer and shows the confirmation (the guest can still change it on the page).
+            Put both in the message so the guest can choose. {"{{rsvp_link}}"} opens the page with the two buttons and records nothing by itself.
           </p>
 
           <CardEditor templateId={editingId === "new" ? null : editingId} language={draft.language} value={card} onChange={setCard} />

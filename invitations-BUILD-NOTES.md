@@ -1,4 +1,56 @@
-# LORA Invitations and RSVP: build notes (third pass, personalised invitation cards)
+# LORA Invitations and RSVP: build notes (fourth pass, one-tap answers and attending lists)
+
+Branch `feature/rsvp-lists` on top of `origin/main` (0b2fff9). Patch: `rsvp-lists-feature.patch` (one commit, `git am`). SQL: `invitations-rsvp-lists.sql` (one guarded UPDATE; `invitations.sql` also carries it as Part 4 and seeds the new wording on fresh databases).
+
+Owner's requirement: "on that invitation we must have attending and not attending, when they click on any of the options it must reflect and appear on the attending or not attending list".
+
+## What is new
+Guest side (`/rsvp/<token>`):
+- The two answers, "Attending" / "Not attending" ("سأحضر" / "أعتذر عن الحضور"), sit directly under the personalised card, full width, two columns, 56 px tall. Greeting, title, date, location and description come after. The card is capped at 55 % of the screen height (object-fit contain) so card plus buttons fit a phone's first screen.
+- One tap records the answer. Tapping a button POSTs at once (1 guest by default) and the same spot turns into the confirmation ("Thank you, we have recorded your attendance." / "شكراً لكم، تم تسجيل حضوركم." or the apology wording) with the recorded time in Amman local time. Under it, as a follow-up: "How many guests, including you" (1 to 10, attending only), the optional note, one Save button, and "Change my answer". There is no Confirm step before the answer is recorded.
+- The WhatsApp links `{{attending_link}}` (`?response=YES`) and `{{not_attending_link}}` (`?response=NO`) record the answer automatically when the page loads in a real browser (client-side POST), then show the confirmation with a small "Tapped by mistake? Change my answer" line. The decision is a pure helper, `shouldAutoRecord` in `src/lib/rsvp-auto.ts`: only when a response is in the link, the event is not CLOSED, and the answer is new or different from the one on file. Opening the same link again records nothing.
+- Server-side rule kept: the page is read-only and `/api/rsvp/respond` has no GET handler (405). WhatsApp, Telegram and iMessage preview fetchers do not run JavaScript, so a preview can never answer for the guest. Rate limits, CLOSED lock (403), generic 404s, RTL and `lang` handling, the card and the `noindex` headers are unchanged. The respond route now echoes `respondedAt` so the page can show the time without a reload.
+
+Message templates:
+- The two seeded defaults (`tpl_default_en`, `tpl_default_ar`) and the built-in fallbacks now read: greeting, event, date, location, "To reply, tap one link:" / "للرد اضغط على أحد الرابطين:", "Attending: {{attending_link}}" / "سأحضر: {{attending_link}}", "Not attending: {{not_attending_link}}" / "أعتذر عن الحضور: {{not_attending_link}}", sign-off. All placeholders still exist; `{{rsvp_link}}` still opens the page with both buttons and records nothing by itself.
+- Template editor: the two answer links are the first placeholder chips and the helper text explains the one-tap behaviour.
+- `invitations-rsvp-lists.sql` rewrites the body of the two defaults only while the body still contains `{{rsvp_link}}` and does not contain `{{attending_link}}`. An owner-edited or already migrated template is left byte for byte as it is; running the file twice changes nothing the second time. No schema change.
+
+Admin event page (`/admin/invitations/<id>`):
+- The Attending, Not attending, Pending and Guests attending stat cards are buttons: a click sets the guest table's RSVP filter, opens the matching list and scrolls to it.
+- New "Responses" section under the stats with three tabs: "Attending (n), guests total g", "Not attending (n)", "No answer yet (n)". Each is a plain numbered list: name (and email), phone, guests (attending only), note, answered at in Amman time (for the no-answer list: when the invitation was sent). Answered lists show the latest answer first. Per list: "Export CSV" (the existing export route with `?rsvp=YES|NO|PENDING`, already supported) and "Print list" (`window.print()` with a print stylesheet in `globals.css` that hides the sidebar, top bar and every other panel and prints only the open list with the event title, list name, count and print time).
+- The lists are fed by the same 10 second live refresh as the stats and the table, so a tap on a guest's phone appears within seconds without reloading.
+- The guest table has a new "Responded" column (Amman time) next to the RSVP chip and Guests.
+
+## Files
+- `src/app/rsvp/[token]/rsvp-form.tsx` (rewritten layout and flow), `src/app/rsvp/[token]/page.tsx`, `src/app/api/rsvp/respond/route.ts`, `src/lib/rsvp-auto.ts` (new), `src/lib/invite-template.ts` (fallback wording, comments).
+- `src/app/admin/invitations/[id]/page.tsx`, `_components/responses-panel.tsx` (new), `_components/invitee-table.tsx` (controlled RSVP filter, Responded column), `_components/template-panel.tsx` (chip order, helper text), `src/lib/invite-responses.ts` (new, pure list helpers), `src/app/globals.css` (print rules).
+- `invitations.sql` (seed wording, Part 4), `invitations-rsvp-lists.sql` (new), `package.json` / `pnpm-lock.yaml` (`@electric-sql/pglite` as a devDependency, used only by the SQL test).
+- Tests: `rsvp-auto.test.ts`, `invite-responses.test.ts`, `invitations-sql.test.ts` (new), `rsvp-respond.test.ts`, `invite-template.test.ts`, `invite-templates-routes.test.ts` (extended).
+
+## Verification (sandbox)
+- `tsc --noEmit`: 0 errors. ESLint on all changed files: 0 errors, 0 warnings.
+- Vitest: 19 files, 301 tests passing (19 new). New coverage: respond route exports POST only (no GET or HEAD), refuses `text/plain` and form bodies with 415 without touching the database, echoes `respondedAt` equal to the stored value; `parseResponseParam` and `shouldAutoRecord` (first answer, different answer, same link again, no parameter, CLOSED event); built-in templates contain both links in order and render both URLs in English and Arabic with no leftover placeholders and no em dash; export route filters by YES, NO, PENDING, ALL with the matching file names; list splitting, ordering and guest totals; SQL: `invitations-rsvp-lists.sql` run twice against PGlite with an untouched English default, an owner-edited Arabic default that already has both links, and a custom template that still uses `{{rsvp_link}}`: only the untouched default changed (body equals the fallback, `updatedAt` moved), the other two kept body and `updatedAt`, the second run changed nothing; an untouched Arabic default is rewritten to the new wording; the full `invitations.sql` runs twice on an empty database and seeds both links; Part 4 upgrades a database seeded with the old single-link wording.
+- `next build` with `NODE_OPTIONS=--max-old-space-size=4096`: succeeds, `/rsvp/[token]` is 3.9 kB.
+- Standalone server without a database: `/rsvp/x` 404 with `X-Robots-Tag: noindex` and `no-store`; a well-formed token with `?response=YES` also 404 (no database, nothing written); `GET /api/rsvp/respond` 405; `POST` without a database 503; `POST` with `text/plain` 415; every admin invitations API checked returns 401 (`events`, `events/<id>`, `invitees`, `export?rsvp=YES`, `templates`, `settings`); `/admin/invitations/<id>` redirects to the login page.
+- The RSVP page was server-rendered with the production CSS for three states (pending English, answered Arabic, link auto-record English) and the element order checked: card, answer buttons or confirmation, save-card link, then greeting and details.
+
+## Not verified
+- A live database, a real tap on a phone and a real WhatsApp preview (the sandbox cannot download Prisma's engine). The one-tap flow was tested at the unit level (helper and route) and by SSR; the browser `useEffect` auto-record and the `window.print()` stylesheet were not exercised in a browser here.
+- The look in a browser: the two buttons, the confirmation block and the print layout. The guest-facing Arabic strings added in this pass ("شكراً لكم، تم تسجيل حضوركم.", "تم التسجيل ...", "عدد الضيوف بمن فيهم أنتم", "ضغطتم بالخطأ؟", "حفظ", "جارٍ تسجيل إجابتكم...", "للرد اضغط على أحد الرابطين:") should get a native proofread.
+- Messenger behaviour: WhatsApp's preview fetcher does not run JavaScript, so it cannot record; this is by design and by the server rule, but was not observed live.
+
+## Deploy
+1. Run `invitations-rsvp-lists.sql` in the Supabase SQL editor (production, safe to re-run). It changes only the body of the two default templates and only if they still carry the old single link. If you edited a default template yourself, it is left alone: add the two links by hand in the template editor (the chips are the first two).
+2. In your clone: `git fetch && git checkout -b feature/rsvp-lists origin/main && git am rsvp-lists-feature.patch`.
+3. `pnpm install` (adds the PGlite dev dependency for the SQL test), `pnpm prisma generate`, `pnpm test`, `pnpm build`.
+4. Push and open the Vercel preview. Admin, Invitations, event: the Responses section is under the stat cards. Click Prepare messages so already prepared messages pick up the new template wording (prepared bodies are snapshots).
+5. Send yourself a test message. Tap the "Attending" link in WhatsApp: the page should show the confirmation at once and your name should appear in the Attending list within 10 seconds. Tap "Change my answer", choose "Not attending": you move to the other list.
+6. Merge to main.
+
+---
+
+# Third pass (personalised invitation cards), earlier notes
 
 Branch `feature/invite-card` on top of `origin/main` (97f337f). Patch: `invite-card-feature.patch` (one commit, `git am`). SQL: `invitations-card.sql` (only the new statements; `invitations.sql` also carries them as Part 3).
 

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 
 import { SendPanel } from "./send-panel";
-import { api, inputClass, messageChip, primaryBtn, secondaryBtn, smallBtn, statusBadge, type Channel, type InviteEventRow, type InviteeRow, type Language, type Rsvp, type TemplateRow } from "./shared";
+import { api, formatDateTime, inputClass, messageChip, primaryBtn, secondaryBtn, smallBtn, statusBadge, type Channel, type InviteEventRow, type InviteeRow, type Language, type Rsvp, type TemplateRow } from "./shared";
 import { InviteeForm } from "./invitee-form";
 
 type RenderResult = { message: string; rsvpLink: string; waUrl: string | null; hasPhone: boolean };
@@ -12,17 +12,21 @@ export function InviteeTable({
   event,
   invitees,
   templates,
+  rsvpFilter,
+  onRsvpFilterChange,
   onChange,
   notify,
 }: {
   event: InviteEventRow;
   invitees: InviteeRow[];
   templates: TemplateRow[];
+  /** Owned by the page so the stat cards can set it. */
+  rsvpFilter: "ALL" | Rsvp;
+  onRsvpFilterChange: (f: "ALL" | Rsvp) => void;
   onChange: () => void;
   notify: (m: string) => void;
 }) {
   const [search, setSearch] = useState("");
-  const [rsvpFilter, setRsvpFilter] = useState<"ALL" | Rsvp>("ALL");
   const [langFilter, setLangFilter] = useState<"ALL" | Language>("ALL");
   const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT" | "FAILED">("ALL");
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -228,7 +232,7 @@ export function InviteeTable({
 
       <div className="grid gap-2 md:grid-cols-6 mb-3">
         <input className={`${inputClass} md:col-span-2`} placeholder="Search name, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <select className={inputClass} value={rsvpFilter} onChange={(e) => setRsvpFilter(e.target.value as "ALL" | Rsvp)}>
+        <select className={inputClass} value={rsvpFilter} onChange={(e) => onRsvpFilterChange(e.target.value as "ALL" | Rsvp)} aria-label="RSVP filter">
           <option value="ALL">All RSVPs</option>
           <option value="PENDING">Pending</option>
           <option value="YES">Attending</option>
@@ -269,7 +273,7 @@ export function InviteeTable({
             <thead>
               <tr className="border-b border-gray-200 bg-gray-50">
                 <th className="px-3 py-3"><input type="checkbox" checked={allVisibleSelected} onChange={toggleAll} aria-label="Select all visible" /></th>
-                {["Name", "Phone", "Lang", "RSVP", "Guests", "Message", ""].map((h) => (
+                {["Name", "Phone", "Lang", "RSVP", "Guests", "Responded", "Message", ""].map((h) => (
                   <th key={h} className="text-left px-3 py-3 font-medium text-gray-700 whitespace-nowrap">{h}</th>
                 ))}
               </tr>
@@ -278,7 +282,7 @@ export function InviteeTable({
               {filtered.map((i) =>
                 editingId === i.id ? (
                   <tr key={i.id} className="border-b border-gray-100 bg-gray-50">
-                    <td colSpan={9} className="p-3">
+                    <td colSpan={10} className="p-3">
                       <InviteeForm eventId={event.id} invitee={i} onCancel={() => setEditingId(null)} onDone={() => { setEditingId(null); onChange(); }} notify={notify} />
                     </td>
                   </tr>
@@ -294,6 +298,9 @@ export function InviteeTable({
                     <td className="px-3 py-3 text-gray-600">{i.language}</td>
                     <td className="px-3 py-3"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusBadge(i.rsvp)}`}>{i.rsvp}</span></td>
                     <td className="px-3 py-3 text-gray-600">{i.rsvp === "YES" ? i.partySize : "-"}</td>
+                    <td className="px-3 py-3 text-gray-600 whitespace-nowrap text-xs" title={i.respondedAt ? new Date(i.respondedAt).toISOString() : "No answer yet"}>
+                      {i.respondedAt ? formatDateTime(i.respondedAt) : "-"}
+                    </td>
                     <td className="px-3 py-3 text-gray-600 whitespace-nowrap">
                       {(() => {
                         const m = i.message;

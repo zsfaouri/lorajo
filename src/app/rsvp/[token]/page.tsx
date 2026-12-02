@@ -8,6 +8,7 @@ import { cardSourceFor } from "@/lib/invite-card-data";
 import { eventValuesFor } from "@/lib/invite-template";
 import { isWellFormedToken } from "@/lib/invite-token";
 import { rateLimit } from "@/lib/rate-limit";
+import { parseResponseParam } from "@/lib/rsvp-auto";
 
 export const dynamic = "force-dynamic";
 
@@ -26,10 +27,11 @@ export default async function RsvpPage({
   searchParams: Promise<{ response?: string | string[] }>;
 }) {
   const { token } = await params;
-  const rawResponse = (await searchParams).response;
-  const wanted = (Array.isArray(rawResponse) ? rawResponse[0] : rawResponse)?.toUpperCase();
-  // Only a preselection. Opening a link never records an answer by itself.
-  const preselect = wanted === "YES" || wanted === "NO" ? wanted : null;
+  // Server-side rule: this page only reads. A GET never changes data, whatever
+  // the query string says. The answer in ?response= is passed to the browser,
+  // which records it with a POST once the page has loaded (so preview
+  // fetchers that do not run JavaScript never answer for the guest).
+  const preselect = parseResponseParam((await searchParams).response);
 
   const h = await headers();
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "local";
@@ -49,6 +51,7 @@ export default async function RsvpPage({
       rsvp: true,
       partySize: true,
       note: true,
+      respondedAt: true,
       event: { select: { title: true, titleAr: true, startsAt: true, location: true, locationAr: true, description: true, descriptionAr: true, status: true } },
     },
   });
@@ -74,7 +77,7 @@ export default async function RsvpPage({
       closed={invitee.event.status === "CLOSED"}
       preselect={preselect}
       cardUrl={cardUrl}
-      initial={{ rsvp: invitee.rsvp, partySize: invitee.partySize, note: invitee.note }}
+      initial={{ rsvp: invitee.rsvp, partySize: invitee.partySize, note: invitee.note, respondedAt: invitee.respondedAt?.toISOString() ?? null }}
     />
   );
 }

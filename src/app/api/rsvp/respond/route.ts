@@ -7,6 +7,9 @@ import { rateLimit, requestIp } from "@/lib/rate-limit";
  * Public RSVP endpoint. The unguessable per-guest token is the credential.
  * Rate limited per IP and per token, accepts only a tiny JSON body, answers
  * unknown tokens with a generic 404, and never returns guest details.
+ *
+ * POST only, on purpose: there is no GET handler, so opening a link (or a
+ * messenger fetching a preview of it) can never change an answer.
  */
 export async function POST(request: Request) {
   const ip = requestIp(request);
@@ -64,11 +67,13 @@ export async function POST(request: Request) {
     if (!rateLimit(`rsvp:tok:${token}`, 10, 10 * 60_000)) return error("Too many attempts. Please try again shortly.", 429);
     if (invitee.event.status !== "OPEN") return error("Responses for this event are closed.", 403);
 
+    const respondedAt = new Date();
     await prisma.invitee.update({
       where: { id: invitee.id },
-      data: { rsvp: answer, partySize, note, respondedAt: new Date() },
+      data: { rsvp: answer, partySize, note, respondedAt },
     });
-    return ok({ ok: true, rsvp: answer, partySize });
+    // The time is echoed so the page can show "recorded at" without a reload.
+    return ok({ ok: true, rsvp: answer, partySize, respondedAt: respondedAt.toISOString() });
   } catch (err) {
     console.error("RSVP respond error:", err instanceof Error ? err.name : "unknown");
     return error("Something went wrong. Please try again.", 500);

@@ -6,7 +6,9 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ invitee: db }) }));
 
-import { POST } from "@/app/api/rsvp/respond/route";
+import * as route from "@/app/api/rsvp/respond/route";
+
+const { POST } = route;
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWx";
 let n = 0;
@@ -60,7 +62,17 @@ describe("POST /api/rsvp/respond", () => {
     expect(arg.where).toEqual({ id: "i1" });
     expect(Object.keys(arg.data).sort()).toEqual(["note", "partySize", "respondedAt", "rsvp"]);
     expect(arg.data).toMatchObject({ rsvp: "YES", partySize: 3, note: "See you bthere/b" });
-    expect(await res.json()).toEqual({ ok: true, rsvp: "YES", partySize: 3 });
+    const json = await res.json();
+    expect(json).toMatchObject({ ok: true, rsvp: "YES", partySize: 3 });
+    // The recorded time is echoed for the "recorded at" line and matches what was written.
+    expect(json.respondedAt).toBe(arg.data.respondedAt.toISOString());
+    expect(Object.keys(json).sort()).toEqual(["ok", "partySize", "respondedAt", "rsvp"]);
+  });
+
+  it("has no GET handler: opening a link (or a preview fetcher) can never record an answer", () => {
+    expect("GET" in route).toBe(false);
+    expect("HEAD" in route).toBe(false);
+    expect(Object.keys(route)).toEqual(["POST"]);
   });
 
   it("stores party size 1 for a NO answer", async () => {
@@ -89,6 +101,9 @@ describe("POST /api/rsvp/respond", () => {
   it("requires a JSON content type", async () => {
     const res = await call("{}", { "content-type": "text/plain" });
     expect(res.status).toBe(415);
+    const form = await call("token=x&rsvp=YES", { "content-type": "application/x-www-form-urlencoded" });
+    expect(form.status).toBe(415);
+    expect(db.findUnique).not.toHaveBeenCalled();
   });
 
   it("rate limits per token and per IP", async () => {

@@ -24,11 +24,24 @@ describe("renderTemplate", () => {
   it("leaves unknown placeholders alone", () => {
     expect(renderTemplate("{{unknown}} {{name}}", values)).toBe("{{unknown}} Ahmad");
   });
-  it("built-in templates contain all placeholders and no em dash", () => {
+  it("built-in templates offer both answers, in that order, and contain no em dash", () => {
     for (const body of Object.values(FALLBACK_TEMPLATES)) {
-      for (const p of ["name", "event", "date", "location", "rsvp_link"]) expect(body).toContain(`{{${p}}}`);
+      for (const p of ["name", "event", "date", "location", "attending_link", "not_attending_link"]) expect(body).toContain(`{{${p}}}`);
+      expect(body.indexOf("{{attending_link}}")).toBeLessThan(body.indexOf("{{not_attending_link}}"));
       expect(body).not.toContain(String.fromCharCode(0x2014));
     }
+    expect(FALLBACK_TEMPLATES.EN).toContain("To reply, tap one link:\nAttending: {{attending_link}}\nNot attending: {{not_attending_link}}");
+    expect(FALLBACK_TEMPLATES.AR).toContain("للرد اضغط على أحد الرابطين:\nسأحضر: {{attending_link}}\nأعتذر عن الحضور: {{not_attending_link}}");
+  });
+  it("renders both answer links from the built-in templates", () => {
+    const en = renderTemplate(FALLBACK_TEMPLATES.EN, values);
+    expect(en).toContain("Attending: https://lorajo.org/rsvp/abc?response=YES");
+    expect(en).toContain("Not attending: https://lorajo.org/rsvp/abc?response=NO");
+    expect(en).not.toContain("{{");
+    const ar = renderTemplate(FALLBACK_TEMPLATES.AR, values);
+    expect(ar).toContain("سأحضر: https://lorajo.org/rsvp/abc?response=YES");
+    expect(ar).toContain("أعتذر عن الحضور: https://lorajo.org/rsvp/abc?response=NO");
+    expect(ar).not.toContain("{{");
   });
 });
 
