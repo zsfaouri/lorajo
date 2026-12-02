@@ -6,11 +6,11 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, timingSafeEqua
  * AES-256-GCM, random 96-bit IV per value, the column name is bound as
  * additional authenticated data so a ciphertext cannot be moved to another
  * column. The key is derived with HKDF-SHA256 from INVITE_ENC_KEY (preferred)
- * or ADMIN_SECRET. There is no default key: without one, encrypting and
+ * or ADMIN_SECRET or AUTH_SECRET (the same secret that signs admin sessions). There is no default key: without one, encrypting and
  * decrypting both fail closed.
  *
  * Stored format: "v1:" + base64url(iv(12) | authTag(16) | ciphertext).
- * Rotating INVITE_ENC_KEY / ADMIN_SECRET makes stored secrets unreadable; the
+ * Rotating whichever of these is in use makes stored secrets unreadable; the
  * admin must enter them again.
  */
 const VERSION = "v1";
@@ -26,7 +26,7 @@ export class InviteCryptoError extends Error {
 }
 
 function keyMaterial(): string {
-  const raw = process.env.INVITE_ENC_KEY || process.env.ADMIN_SECRET || "";
+  const raw = process.env.INVITE_ENC_KEY || process.env.ADMIN_SECRET || process.env.AUTH_SECRET || "";
   return raw.length >= MIN_KEY_LENGTH ? raw : "";
 }
 

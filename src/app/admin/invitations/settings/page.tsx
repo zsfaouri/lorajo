@@ -168,7 +168,7 @@ export default function WhatsAppSettingsPage() {
 
       {!settings.encryptionReady && (
         <p className="bg-red-50 border border-red-200 text-red-800 text-sm rounded p-3">
-          No encryption key is configured on the server. Set INVITE_ENC_KEY (at least 16 random characters) or ADMIN_SECRET in the environment before saving any token or secret. Secrets cannot be saved until then.
+          No encryption key is configured on the server. Set INVITE_ENC_KEY (at least 16 random characters), ADMIN_SECRET or AUTH_SECRET in the environment before saving any token or secret. Secrets cannot be saved until then.
         </p>
       )}
 
@@ -289,7 +289,7 @@ export default function WhatsAppSettingsPage() {
         ) : (
           <ul className="grid gap-1">
             <HealthRow ok={health.tablesOk} label="Database tables" detail={health.tablesOk ? "all present" : `missing: ${Object.entries(health.tables).filter(([, v]) => !v).map(([k]) => k).join(", ")}. Run invitations.sql.`} />
-            <HealthRow ok={health.encryptionReady} label="Encryption key for secrets" detail={health.encryptionReady ? "available" : "set INVITE_ENC_KEY or ADMIN_SECRET"} />
+            <HealthRow ok={health.encryptionReady} label="Encryption key for secrets" detail={health.encryptionReady ? "available" : "set INVITE_ENC_KEY, ADMIN_SECRET or AUTH_SECRET"} />
             <HealthRow ok={health.secretsUnreadable.length === 0} label="Stored secrets readable" detail={health.secretsUnreadable.length ? `re-enter: ${health.secretsUnreadable.join(", ")}` : "yes"} />
             <HealthRow ok={health.providerConfigured} label={`Provider ${health.provider ?? ""}`} detail={health.providerConfigured ? "configured" : "not configured"} />
             <HealthRow ok={health.driveConfigured} label="Google Drive (template images)" detail={health.driveConfigured ? "configured" : "not configured, paste an image link instead"} />

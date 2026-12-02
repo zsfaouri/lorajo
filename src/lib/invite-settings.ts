@@ -216,7 +216,7 @@ export function parseSettingsUpdate(body: Record<string, unknown>): SettingsUpda
 export function buildSettingsPatch(update: SettingsUpdate): Record<string, string> {
   const patch: Record<string, string> = { ...update.plain };
   if (Object.keys(update.secrets).length > 0 && !isEncryptionReady()) {
-    throw new ApiError(503, "Set INVITE_ENC_KEY (or ADMIN_SECRET) on the server before saving secrets");
+    throw new ApiError(503, "Set INVITE_ENC_KEY, ADMIN_SECRET or AUTH_SECRET on the server before saving secrets");
   }
   for (const [name, value] of Object.entries(update.secrets) as [SecretName, string][]) {
     patch[SECRET_COLUMNS[name]] = encryptSecret(value, SECRET_COLUMNS[name]);
