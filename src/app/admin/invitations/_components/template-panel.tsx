@@ -2,7 +2,9 @@
 
 import { useRef, useState } from "react";
 
+import { DEFAULT_CARD_CONFIG, parseCardConfig } from "@/lib/invite-card-config";
 import { PLACEHOLDERS, eventValuesFor, renderTemplate } from "@/lib/invite-template";
+import { CardEditor, type CardDraft } from "./card-editor";
 import { api, dangerBtn, inputClass, primaryBtn, secondaryBtn, smallBtn, type InviteEventRow, type Language, type TemplateRow } from "./shared";
 
 const SAMPLE_LINK = "https://example.org/rsvp/xxxxxxxxxxxxxxxxxxxxxxxx";
@@ -10,6 +12,7 @@ const SAMPLE_LINK = "https://example.org/rsvp/xxxxxxxxxxxxxxxxxxxxxxxx";
 export function TemplatePanel({ event, templates, onChange, notify }: { event: InviteEventRow; templates: TemplateRow[]; onChange: () => void; notify: (m: string) => void }) {
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [draft, setDraft] = useState<{ name: string; language: Language; body: string }>({ name: "", language: "EN", body: "" });
+  const [card, setCard] = useState<CardDraft>({ cardEnabled: false, cardImageUrl: "", cardConfig: { ...DEFAULT_CARD_CONFIG } });
   const [imageUrl, setImageUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [imageVersion, setImageVersion] = useState(0);
@@ -21,9 +24,11 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
     if (t) {
       setEditingId(t.id);
       setDraft({ name: t.name, language: t.language, body: t.body });
+      setCard({ cardEnabled: t.cardEnabled, cardImageUrl: t.cardImageUrl, cardConfig: parseCardConfig(t.cardConfig) });
     } else {
       setEditingId("new");
       setDraft({ name: "", language: "EN", body: "" });
+      setCard({ cardEnabled: false, cardImageUrl: "", cardConfig: { ...DEFAULT_CARD_CONFIG } });
     }
     setImageUrl("");
   }
@@ -31,10 +36,11 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
   async function save() {
     setBusy(true);
     try {
+      const payload = { ...draft, cardEnabled: card.cardEnabled, cardImageUrl: card.cardImageUrl === "https://" ? "" : card.cardImageUrl, cardConfig: card.cardConfig };
       if (editingId === "new") {
-        await api("/api/admin/invitations/templates", { method: "POST", body: JSON.stringify(draft) });
+        await api("/api/admin/invitations/templates", { method: "POST", body: JSON.stringify(payload) });
       } else {
-        await api(`/api/admin/invitations/templates/${editingId}`, { method: "PUT", body: JSON.stringify(draft) });
+        await api(`/api/admin/invitations/templates/${editingId}`, { method: "PUT", body: JSON.stringify(payload) });
       }
       notify("Template saved");
       setEditingId(null);
@@ -141,7 +147,8 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
             <span className="text-gray-900">
               {t.name} <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700">{t.language}</span>
               {t.isActive && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-800">Active</span>}
-              {(t.mediaUrl || t.mediaDriveId) && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-800">Image</span>}
+              {(t.mediaUrl || t.mediaDriveId) && !t.cardEnabled && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-blue-100 text-blue-800">Image</span>}
+              {t.cardEnabled && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-purple-100 text-purple-800">Personalised card</span>}
             </span>
             <span className="flex gap-3">
               {!t.isActive && <button onClick={() => activate(t)} className="text-green-700 hover:underline text-sm">Make active</button>}
@@ -180,9 +187,11 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
             {"{{rsvp_link}}"} opens the RSVP page. {"{{attending_link}}"} and {"{{not_attending_link}}"} open it with that answer already selected; the guest still taps Confirm.
           </p>
 
-          {editingId !== "new" && current && (
+          <CardEditor templateId={editingId === "new" ? null : editingId} language={draft.language} value={card} onChange={setCard} />
+
+          {editingId !== "new" && current && !card.cardEnabled && (
             <div className="border border-gray-100 rounded p-3 bg-gray-50">
-              <p className="text-sm font-medium text-gray-800 mb-2">Image (sent with the message as the caption)</p>
+              <p className="text-sm font-medium text-gray-800 mb-2">Static image (sent with the message as the caption)</p>
               {hasImage ? (
                 <div className="flex flex-wrap items-start gap-3 mb-2">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -205,7 +214,7 @@ export function TemplatePanel({ event, templates, onChange, notify }: { event: I
               </div>
             </div>
           )}
-          {editingId === "new" && <p className="text-xs text-gray-500">Save the template first, then edit it to add an image.</p>}
+          {editingId === "new" && !card.cardEnabled && <p className="text-xs text-gray-500">Save the template first, then edit it to add a static image.</p>}
 
           <div>
             <p className="text-xs text-gray-500 mb-1">Preview (sample guest and links{hasImage ? ", image shown above" : ""})</p>

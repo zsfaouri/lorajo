@@ -27,6 +27,8 @@ const COPY = {
     closed: "Responses for this event are now closed. Please contact the association if you need to make a change.",
     errorGeneric: "We could not send your answer. Please try again.",
     errorRate: "Too many attempts. Please wait a moment and try again.",
+    cardAlt: "Your personal invitation",
+    saveCard: "Save my invitation",
   },
   AR: {
     brand: "جمعية سكان جبل اللويبدة القدامى",
@@ -49,6 +51,8 @@ const COPY = {
     closed: "تم إغلاق باب الردود على هذه الدعوة. يرجى التواصل مع الجمعية لإجراء أي تعديل.",
     errorGeneric: "تعذر إرسال إجابتكم. يرجى المحاولة مرة أخرى.",
     errorRate: "محاولات كثيرة. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.",
+    cardAlt: "بطاقة دعوتكم الشخصية",
+    saveCard: "حفظ بطاقة الدعوة",
   },
 } as const;
 
@@ -64,6 +68,8 @@ type Props = {
   initial: { rsvp: "PENDING" | "YES" | "NO"; partySize: number; note: string };
   /** From ?response=YES or ?response=NO in the WhatsApp links: the button is selected, the guest still taps Confirm. */
   preselect?: Answer | null;
+  /** Personalised card image (poster with the guest's name); null when no template has the card on. */
+  cardUrl?: string | null;
 };
 
 export function RsvpForm(props: Props) {
@@ -79,6 +85,9 @@ export function RsvpForm(props: Props) {
   const [note, setNote] = useState(props.initial.note);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // If the card image fails to load the page simply works without it.
+  const [cardFailed, setCardFailed] = useState(false);
+  const cardUrl = props.cardUrl && !cardFailed ? props.cardUrl : null;
 
   async function submit() {
     if (!choice) return;
@@ -131,6 +140,25 @@ export function RsvpForm(props: Props) {
         </p>
 
         <section className="rounded-md bg-white/80 p-6 shadow-sm sm:p-8" style={{ border: "1px solid var(--color-stone-light, #ede8df)" }}>
+          {cardUrl && (
+            <figure className="mb-6">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={cardUrl}
+                alt={t.cardAlt}
+                className="block w-full h-auto rounded-md shadow-sm"
+                style={{ aspectRatio: "1004 / 1323", background: "var(--color-stone-light, #ede8df)" }}
+                loading="eager"
+                decoding="async"
+                onError={() => setCardFailed(true)}
+              />
+              <figcaption className="mt-2 text-center">
+                <a href={cardUrl} download="invitation.jpg" className="text-sm underline underline-offset-4" style={{ color: "var(--color-heritage-green, #01963c)" }}>
+                  {t.saveCard}
+                </a>
+              </figcaption>
+            </figure>
+          )}
           <p className="text-base">{t.hello(props.firstName)}</p>
           <p className="mt-1 text-sm opacity-70">{t.invited}</p>
           <h1 className="mt-3 text-3xl leading-tight sm:text-4xl" style={{ fontFamily: ar ? "inherit" : "Georgia, 'Times New Roman', serif", fontWeight: 400 }}>

@@ -15,6 +15,7 @@ type Settings = {
   senderPhone: string;
   bridgeUrl: string;
   openwaApiUrl: string;
+  includeCardLinkInText: boolean;
   secrets: Record<SecretName, SecretInfo>;
   encryptionReady: boolean;
 };
@@ -79,7 +80,7 @@ function SecretField({ label, info, value, onChange, onClear, help, canGenerate 
 
 export default function WhatsAppSettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [form, setForm] = useState({ provider: "manual" as Provider, graphVersion: "v23.0", phoneNumberId: "", senderPhone: "", bridgeUrl: "", openwaApiUrl: "" });
+  const [form, setForm] = useState({ provider: "manual" as Provider, graphVersion: "v23.0", phoneNumberId: "", senderPhone: "", bridgeUrl: "", openwaApiUrl: "", includeCardLinkInText: false });
   const [secretInputs, setSecretInputs] = useState<Record<SecretName, string>>({ accessToken: "", bridgeToken: "", openwaApiKey: "", verifyToken: "", appSecret: "", inboundSecret: "" });
   const [clear, setClear] = useState<Set<SecretName>>(new Set());
   const [status, setStatus] = useState<ProviderStatusRow | null>(null);
@@ -89,7 +90,7 @@ export default function WhatsAppSettingsPage() {
 
   const applySettings = useCallback((s: Settings) => {
     setSettings(s);
-    setForm({ provider: s.provider, graphVersion: s.graphVersion, phoneNumberId: s.phoneNumberId, senderPhone: s.senderPhone, bridgeUrl: s.bridgeUrl, openwaApiUrl: s.openwaApiUrl });
+    setForm({ provider: s.provider, graphVersion: s.graphVersion, phoneNumberId: s.phoneNumberId, senderPhone: s.senderPhone, bridgeUrl: s.bridgeUrl, openwaApiUrl: s.openwaApiUrl, includeCardLinkInText: s.includeCardLinkInText === true });
     setSecretInputs({ accessToken: "", bridgeToken: "", openwaApiKey: "", verifyToken: "", appSecret: "", inboundSecret: "" });
     setClear(new Set());
   }, []);
@@ -232,6 +233,17 @@ export default function WhatsAppSettingsPage() {
             <SecretField label="Inbound secret" {...secret("inboundSecret")} canGenerate help="Send it as the X-Webhook-Secret header from the OpenWA webhook." />
           </div>
         )}
+
+        <div className="border border-gray-200 rounded p-3">
+          <p className="text-sm font-medium text-gray-800 mb-1">Personalised cards</p>
+          <label className="flex items-start gap-2 text-sm text-gray-700">
+            <input type="checkbox" className="mt-1" checked={form.includeCardLinkInText} onChange={(e) => setForm({ ...form, includeCardLinkInText: e.target.checked })} />
+            <span>
+              Add the guest&apos;s card link as a line in the manual click-to-chat message (Open WhatsApp and Copy message).
+              <span className="block text-xs text-gray-500">Off by default: the RSVP page already shows the card. Automated providers send the card as the image, so they never need the link.</span>
+            </span>
+          </label>
+        </div>
 
         <div className="flex flex-wrap gap-2">
           <button className={primaryBtn} disabled={busy === "save"}>{busy === "save" ? "Saving..." : "Save settings"}</button>

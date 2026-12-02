@@ -44,6 +44,8 @@ export type ResolvedSettings = {
   verifyToken: string;
   appSecret: string;
   inboundSecret: string;
+  /** Manual click-to-chat text gets a line with the guest's card link. */
+  includeCardLinkInText: boolean;
   /** Secrets that exist in the database but could not be decrypted (key changed or data altered). */
   unreadable: SecretName[];
   /** Which secrets currently come from environment variables. */
@@ -86,6 +88,7 @@ export function resolveSettings(row: Row): ResolvedSettings {
     senderPhone: asText(row?.senderPhone) || process.env.WHATSAPP_SENDER_PHONE || "",
     bridgeUrl: asText(row?.bridgeUrl) || process.env.PERSONAL_WHATSAPP_API_URL || "",
     openwaApiUrl: asText(row?.openwaApiUrl) || process.env.OPENWA_API_URL || "",
+    includeCardLinkInText: row?.includeCardLinkInText === true,
     ...secrets,
     unreadable,
     fromEnv,
@@ -117,6 +120,7 @@ export function publicSettings(s: ResolvedSettings) {
     senderPhone: s.senderPhone,
     bridgeUrl: s.bridgeUrl,
     openwaApiUrl: s.openwaApiUrl,
+    includeCardLinkInText: s.includeCardLinkInText,
     secrets,
     encryptionReady: isEncryptionReady(),
   };
@@ -153,6 +157,7 @@ export type SettingsUpdate = {
     senderPhone: string;
     bridgeUrl: string;
     openwaApiUrl: string;
+    includeCardLinkInText: boolean;
   }>;
   /** New plaintext secret values (write-only). */
   secrets: Partial<Record<SecretName, string>>;
@@ -188,6 +193,10 @@ export function parseSettingsUpdate(body: Record<string, unknown>): SettingsUpda
   if (bridge !== undefined) plain.bridgeUrl = validateServiceUrl(bridge, "Bridge URL");
   const openwa = str(body, "openwaApiUrl", { max: 300, label: "OpenWA URL" });
   if (openwa !== undefined) plain.openwaApiUrl = validateServiceUrl(openwa, "OpenWA URL");
+  if ("includeCardLinkInText" in body) {
+    if (typeof body.includeCardLinkInText !== "boolean") throw new ApiError(400, "includeCardLinkInText must be true or false");
+    plain.includeCardLinkInText = body.includeCardLinkInText;
+  }
 
   const secrets: SettingsUpdate["secrets"] = {};
   for (const name of SECRET_NAMES) {
@@ -213,8 +222,8 @@ export function parseSettingsUpdate(body: Record<string, unknown>): SettingsUpda
 }
 
 /** Builds the database patch. Throws when secrets are supplied but no encryption key exists. */
-export function buildSettingsPatch(update: SettingsUpdate): Record<string, string> {
-  const patch: Record<string, string> = { ...update.plain };
+export function buildSettingsPatch(update: SettingsUpdate): Record<string, string | boolean> {
+  const patch: Record<string, string | boolean> = { ...update.plain };
   if (Object.keys(update.secrets).length > 0 && !isEncryptionReady()) {
     throw new ApiError(503, "Set INVITE_ENC_KEY, ADMIN_SECRET or AUTH_SECRET on the server before saving secrets");
   }

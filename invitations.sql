@@ -233,3 +233,31 @@ ALTER TABLE "InviteMessage" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "InviteSettings" ENABLE ROW LEVEL SECURITY;
 
 COMMIT;
+
+-- ===========================================================================
+-- Part 3: personalised invitation cards (poster with the guest's name on it)
+-- ===========================================================================
+-- Safe to run more than once. Run this BEFORE deploying the card code.
+
+BEGIN;
+
+-- Template: card switch, image source and layout.
+--   cardImageUrl '' = the built-in poster shipped with the app
+--                (/invitations/imshi-ta-nimshi.jpg); otherwise an https image
+--                URL or a Google Drive file id.
+--   cardConfig   JSON of the layout (x, y, align, nameSize, prefixSize,
+--                prefixAr, prefixEn, color, shadow, font); '' = defaults.
+--                Validated and clamped by the application before storing.
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "cardEnabled" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "cardImageUrl" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "InviteTemplate" ADD COLUMN IF NOT EXISTS "cardConfig" TEXT NOT NULL DEFAULT '';
+
+-- The two seeded default templates use the built-in poster card.
+UPDATE "InviteTemplate" SET "cardEnabled" = true
+WHERE "id" IN ('tpl_default_en', 'tpl_default_ar') AND "cardEnabled" = false;
+
+-- Settings: add the card link as a line to the manual click-to-chat text (off by default,
+-- the RSVP page already shows the card).
+ALTER TABLE "InviteSettings" ADD COLUMN IF NOT EXISTS "includeCardLinkInText" BOOLEAN NOT NULL DEFAULT false;
+
+COMMIT;

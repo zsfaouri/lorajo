@@ -47,6 +47,8 @@ describe("every admin invitations route requires a session", () => {
     ["@/app/api/admin/invitations/templates/[id]/route", ["PUT", "DELETE"]],
     ["@/app/api/admin/invitations/templates/[id]/media/route", ["GET", "POST", "DELETE"]],
     ["@/app/api/admin/invitations/render-message/route", ["GET"]],
+    ["@/app/api/admin/invitations/card-preview/route", ["GET"]],
+    ["@/app/api/admin/invitations/events/[id]/invitees/[inviteeId]/card/route", ["GET"]],
     ["@/app/api/admin/invitations/mark-sent/route", ["POST"]],
     ["@/app/api/admin/invitations/settings/route", ["GET", "PUT"]],
     ["@/app/api/admin/invitations/status/route", ["GET", "POST"]],

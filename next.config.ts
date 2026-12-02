@@ -13,9 +13,22 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+const CARD_ASSETS = ["./src/lib/invite-card-fonts/*.ttf", "./public/invitations/*.jpg"];
+
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(__dirname),
+  // Native Skia canvas for the personalised invitation cards: keep it out of the webpack bundle.
+  serverExternalPackages: ["@napi-rs/canvas"],
+  // The card routes read the fonts and the built-in poster from disk at runtime, so the
+  // serverless functions must carry those files.
+  outputFileTracingIncludes: {
+    "/api/invite-card/[token]": CARD_ASSETS,
+    "/api/admin/invitations/card-preview": CARD_ASSETS,
+    "/api/admin/invitations/events/[id]/invitees/[inviteeId]/card": CARD_ASSETS,
+    "/api/admin/invitations/send": CARD_ASSETS,
+    "/api/admin/invitations/retry-failed": CARD_ASSETS,
+  },
   poweredByHeader: false,
   async headers() {
     return [
@@ -27,6 +40,11 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           { key: "Cache-Control", value: "private, no-store" },
         ],
+      },
+      // Personal card images: never indexed; the route sets its own private cache header.
+      {
+        source: "/api/invite-card/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
       },
     ];
   },

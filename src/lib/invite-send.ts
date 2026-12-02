@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { ApiError } from "@/lib/api-helpers";
+import { parseCardConfig, type CardConfig } from "@/lib/invite-card-config";
 import { loadTemplateMedia, type LoadedMedia, type TemplateMediaRef } from "@/lib/invite-media";
 import { safeProviderError } from "@/lib/invite-redact";
 import { THROTTLE_MS, type InviteSender, type OutgoingMedia } from "@/lib/invite-sender";
@@ -112,8 +113,19 @@ export type SendDeps = {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   loadMedia?: (t: TemplateMediaRef) => Promise<LoadedMedia | null>;
+  /** Renders the personalised card of one guest (poster + name). Defaults to the real renderer. */
+  renderCard?: (args: CardRenderArgs) => Promise<OutgoingMedia>;
   budgetMs?: number;
 };
+
+export type CardRenderArgs = { imageSource: string; name: string; language: LanguageValue; config: CardConfig };
+
+async function defaultRenderCard(args: CardRenderArgs): Promise<OutgoingMedia> {
+  // Loaded on demand so the send module stays free of native code until a card is needed.
+  const { renderInviteCard } = await import("@/lib/invite-card");
+  const card = await renderInviteCard({ imageSource: args.imageSource, name: args.name, language: args.language, config: args.config, format: "jpeg" });
+  return { bytes: card.bytes, mimeType: card.mimeType, name: "invitation.jpg" };
+}
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -121,6 +133,7 @@ export async function sendMessages(prisma: PrismaClient, eventId: string, messag
   const now = deps.now ?? Date.now;
   const sleep = deps.sleep ?? defaultSleep;
   const loadMedia = deps.loadMedia ?? loadTemplateMedia;
+  const renderCard = deps.renderCard ?? defaultRenderCard;
   const budget = deps.budgetMs ?? sendBudgetMs();
   const { sender } = deps;
 
@@ -152,12 +165,13 @@ export async function sendMessages(prisma: PrismaClient, eventId: string, messag
     const summary: SendSummary = { sent: 0, failed: 0, skipped: messageIds.length - found.length, remaining: 0, remainingIds: [], results: [] };
     if (found.length === 0) return summary;
 
-    // Load each distinct template image once for the whole batch.
+    // Load each distinct template image once for the whole batch. Templates with the
+    // personalised card on render a fresh image per guest instead (below).
     const mediaByTemplate = new Map<string, OutgoingMedia | null>();
     for (const m of found) {
       const t = m.template;
       if (!t || mediaByTemplate.has(t.id)) continue;
-      if (!t.mediaUrl && !t.mediaDriveId) {
+      if (t.cardEnabled || (!t.mediaUrl && !t.mediaDriveId)) {
         mediaByTemplate.set(t.id, null);
         continue;
       }
@@ -196,7 +210,16 @@ export async function sendMessages(prisma: PrismaClient, eventId: string, messag
 
       try {
         if (!phone) throw new Error("Guest has no phone number");
-        const result = await sender.send({ phone, message: body, media: template ? (mediaByTemplate.get(template.id) ?? null) : null });
+        let media: OutgoingMedia | null = template ? (mediaByTemplate.get(template.id) ?? null) : null;
+        if (template?.cardEnabled) {
+          // The guest's own card is the image; a render failure fails this message only.
+          try {
+            media = await renderCard({ imageSource: template.cardImageUrl, name: m.invitee.name, language: m.invitee.language, config: parseCardConfig(template.cardConfig) });
+          } catch (err) {
+            throw new Error(`The personalised card could not be rendered: ${safeProviderError(err, deps.secrets, "unknown error")}`);
+          }
+        }
+        const result = await sender.send({ phone, message: body, media });
         await prisma.inviteMessage.update({
           where: { id: m.id },
           data: { status: "SENT", error: "", providerMessageId: result.providerMessageId.slice(0, 200), sentAt: new Date(now()) },

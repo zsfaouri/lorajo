@@ -82,6 +82,17 @@ export function InviteeTable({
     }
   }
 
+  const cardOn = templates.some((t) => t.cardEnabled);
+
+  async function copyCardLink(i: InviteeRow) {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/api/invite-card/${i.token}`);
+      notify("Card link copied");
+    } catch {
+      notify("Could not copy the card link");
+    }
+  }
+
   async function copyLink(i: InviteeRow) {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/rsvp/${i.token}`);
@@ -175,6 +186,7 @@ export function InviteeTable({
         selected={Array.from(selected)}
         invitees={invitees}
         failedCount={invitees.filter((i) => i.message?.status === "FAILED").length}
+        cardOn={cardOn}
         onChange={onChange}
         notify={notify}
         onDone={() => setSelected(new Set())}
@@ -305,6 +317,12 @@ export function InviteeTable({
                         <button className={smallBtn} disabled={!i.phone} title={i.phone ? "" : "No phone number"} onClick={() => openWhatsApp(i)}>Open WhatsApp</button>
                         <button className={smallBtn} onClick={() => copyLink(i)}>Copy link</button>
                         <button className={smallBtn} onClick={() => copyMessage(i)}>Copy message</button>
+                        {cardOn && (
+                          <a className={smallBtn} href={`/api/admin/invitations/events/${event.id}/invitees/${i.id}/card`} download title="Download this guest's personalised card (PNG) to attach it in WhatsApp">
+                            Download card
+                          </a>
+                        )}
+                        {cardOn && <button className={smallBtn} onClick={() => copyCardLink(i)} title="Public link to this guest's card image">Copy card link</button>}
                         <button className={smallBtn} onClick={() => setEditingId(i.id)}>Edit</button>
                         <button className="px-2.5 py-1 rounded text-xs font-medium bg-red-50 text-red-700 hover:bg-red-100" onClick={() => remove(i)}>Delete</button>
                       </div>

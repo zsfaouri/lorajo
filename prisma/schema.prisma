@@ -427,6 +427,13 @@ model InviteTemplate {
   mediaDriveId  String          @default("")
   mediaName     String          @default("")
   mediaMimeType String          @default("")
+  /// Personalised card: the poster with the guest's name drawn on it. When on,
+  /// it replaces the static image above for sending and is shown on the RSVP page.
+  cardEnabled   Boolean         @default(false)
+  /// '' = built-in poster (/invitations/imshi-ta-nimshi.jpg), else an https image URL or a Drive file id.
+  cardImageUrl  String          @default("")
+  /// JSON of CardConfig (position, size, prefix text, colour, shadow, font). '' = defaults.
+  cardConfig    String          @default("")
   messages      InviteMessage[]
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
@@ -474,5 +481,7 @@ model InviteSettings {
   verifyTokenEnc   String   @default("")
   appSecretEnc     String   @default("")
   inboundSecretEnc String   @default("")
+  /// Manual click-to-chat text gets a line with the guest's personalised card link.
+  includeCardLinkInText Boolean @default(false)
   updatedAt        DateTime @updatedAt
 }

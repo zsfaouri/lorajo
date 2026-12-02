@@ -24,12 +24,15 @@ export function SendPanel({
   onChange,
   notify,
   onDone,
+  cardOn = false,
 }: {
   eventId: string;
   eventOpen: boolean;
   selected: string[];
   invitees: InviteeRow[];
   failedCount: number;
+  /** Some template has the personalised card switched on. */
+  cardOn?: boolean;
   onChange: () => void;
   notify: (m: string) => void;
   onDone: () => void;
@@ -129,6 +132,11 @@ export function SendPanel({
 
   return (
     <div className="border border-gray-200 rounded p-3 mb-3 text-sm">
+      {cardOn && (
+        <p className="text-xs text-gray-600 mb-2">
+          Personalised cards are on. With the <strong>Manual</strong> provider the card must be attached by hand: use <em>Download card</em> on the guest&apos;s row, open WhatsApp, attach the image and paste the message. With <strong>Meta</strong>, <strong>Personal</strong> or <strong>OpenWA</strong> the card is sent automatically as the image with the message as its caption.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <strong className="text-gray-900">WhatsApp sending</strong>
         <ProviderPill status={status} />
@@ -152,6 +160,9 @@ export function SendPanel({
           {manual && <p className="text-red-700 mb-2">The provider is set to manual, which cannot send automatically. Choose Meta, Personal or OpenWA in the provider settings. For manual sending use Open WhatsApp and Mark as sent.</p>}
           {status && !status.configured && !manual && <p className="text-red-700 mb-2">The provider is not configured: {status.error || "missing settings"}.</p>}
           {status?.error && status.configured && !manual && <p className="text-amber-800 mb-2">Provider note: {status.error}</p>}
+          {cardOn && !manual && status && (
+            <p className="text-gray-700 mb-2">Personalised cards are on: each guest receives their own card as the image, with the message as the caption.</p>
+          )}
           <p className="text-gray-800 mb-2">
             This will send <strong>real WhatsApp messages</strong> to <strong>{count}</strong> guest(s) {mode === "retry" ? "whose message failed" : ""}through <strong>{status?.provider ?? "the provider"}</strong>.
             {status && status.maxBatch > 0 && ` Messages go out ${status.throttleMs >= 1000 ? `one every ${status.throttleMs / 1000} seconds` : "with a short pause"}; about ${seconds < 90 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}. Keep this page open.`}

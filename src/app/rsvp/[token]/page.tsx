@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { RsvpForm } from "@/app/rsvp/[token]/rsvp-form";
 import { getPrisma } from "@/lib/prisma";
+import { cardSourceFor } from "@/lib/invite-card-data";
 import { eventValuesFor } from "@/lib/invite-template";
 import { isWellFormedToken } from "@/lib/invite-token";
 import { rateLimit } from "@/lib/rate-limit";
@@ -44,6 +45,7 @@ export default async function RsvpPage({
     select: {
       name: true,
       language: true,
+      token: true,
       rsvp: true,
       partySize: true,
       note: true,
@@ -56,6 +58,9 @@ export default async function RsvpPage({
   const v = eventValuesFor(invitee.event, invitee.language);
   const description = (ar && invitee.event.descriptionAr.trim() ? invitee.event.descriptionAr : invitee.event.description).trim();
   const firstName = invitee.name.trim().split(/\s+/)[0] ?? "";
+  // The card is optional: a lookup failure must never break the RSVP page.
+  const card = await cardSourceFor(prisma, invitee.language).catch(() => null);
+  const cardUrl = card ? `/api/invite-card/${token}` : null;
 
   return (
     <RsvpForm
@@ -68,6 +73,7 @@ export default async function RsvpPage({
       eventDescription={description}
       closed={invitee.event.status === "CLOSED"}
       preselect={preselect}
+      cardUrl={cardUrl}
       initial={{ rsvp: invitee.rsvp, partySize: invitee.partySize, note: invitee.note }}
     />
   );

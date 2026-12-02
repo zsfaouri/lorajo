@@ -1,5 +1,6 @@
 import { ApiError } from "@/lib/api-helpers";
 import { parseLanguage, str } from "@/lib/invite-api";
+import { isDriveFileId, normalizeCardConfig, serializeCardConfig } from "@/lib/invite-card-config";
 import { driveIdFromUrl, validateMediaUrl } from "@/lib/invite-media";
 
 /** Explicit field picking for InviteTemplate. The image fields can only be set through these rules. */
@@ -13,6 +14,9 @@ export function pickTemplateData(body: Record<string, unknown>, mode: "create" |
     mediaDriveId?: string;
     mediaName?: string;
     mediaMimeType?: string;
+    cardEnabled?: boolean;
+    cardImageUrl?: string;
+    cardConfig?: string;
   } = {};
   let isActive: boolean | undefined;
 
@@ -42,10 +46,35 @@ export function pickTemplateData(body: Record<string, unknown>, mode: "create" |
       throw new ApiError(400, err instanceof Error ? err.message : "Image URL is not valid");
     }
   }
+  if ("cardEnabled" in body) {
+    if (typeof body.cardEnabled !== "boolean") throw new ApiError(400, "cardEnabled must be true or false");
+    data.cardEnabled = body.cardEnabled;
+  }
+  if ("cardImageUrl" in body) data.cardImageUrl = parseCardImageSource(body.cardImageUrl);
+  if ("cardConfig" in body) {
+    const raw = body.cardConfig;
+    if (raw !== null && (typeof raw !== "object" || Array.isArray(raw))) throw new ApiError(400, "cardConfig must be an object");
+    // Clamped and normalized: whatever the browser sends, only a valid layout is stored.
+    data.cardConfig = raw === null ? "" : serializeCardConfig(normalizeCardConfig(raw));
+  }
   if ("isActive" in body) {
     if (typeof body.isActive !== "boolean") throw new ApiError(400, "isActive must be true or false");
     isActive = body.isActive;
   }
   if (!create && Object.keys(data).length === 0 && isActive === undefined) throw new ApiError(400, "Nothing to update");
   return { data, isActive };
+}
+
+/** '' (built-in poster), a bare Google Drive file id, or an https image URL. */
+export function parseCardImageSource(value: unknown): string {
+  if (typeof value !== "string") throw new ApiError(400, "Card image must be text");
+  const v = value.trim();
+  if (!v) return "";
+  if (isDriveFileId(v)) return v;
+  try {
+    const url = validateMediaUrl(v);
+    return driveIdFromUrl(url) || url;
+  } catch (err) {
+    throw new ApiError(400, err instanceof Error ? err.message : "Card image URL is not valid");
+  }
 }

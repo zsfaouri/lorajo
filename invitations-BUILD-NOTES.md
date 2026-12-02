@@ -1,0 +1,210 @@
+# LORA Invitations and RSVP: build notes (third pass, personalised invitation cards)
+
+Branch `feature/invite-card` on top of `origin/main` (97f337f). Patch: `invite-card-feature.patch` (one commit, `git am`). SQL: `invitations-card.sql` (only the new statements; `invitations.sql` also carries them as Part 3).
+
+## What is new
+Each guest gets the LORA "Imshi ta nimshi" poster with their own name drawn on it, automatically, with no manual design work per person:
+- The poster PDF (page 1, 150 dpi, cropped to the photo by scanning for the non-white box) is shipped as `public/invitations/imshi-ta-nimshi.jpg` (1004 x 1323, 546 KB, JPEG quality 88).
+- A server-side renderer (`src/lib/invite-card.ts`, `@napi-rs/canvas` = Skia) draws an optional prefix line ("دعوة خاصة إلى" for Arabic guests, "A personal invitation for" for English guests) and the guest name on the poster. Right-aligned at the poster's own text column (x 80 %), in the empty band between the subtitle and the schedule (y 28 % centre), white, bold Noto Kufi Arabic with a soft dark shadow like the poster text. Everything is configurable per template.
+- Long names shrink until they fit 70 % of the width; very long multi-word names wrap onto two balanced lines instead of becoming tiny. Names are cleaned (control characters removed, 80 characters max).
+- Fonts (SIL OFL, licence file alongside): `src/lib/invite-card-fonts/` NotoKufiArabic-Bold, NotoNaskhArabic-Bold and Regular, NotoSans-Bold. Each family falls back to the other so a Latin name in the Arabic font (and the reverse) still renders.
+
+## Renderer and Arabic shaping (verified)
+`@napi-rs/canvas` 1.2.1 shapes Arabic correctly by itself (Skia paragraph with HarfBuzz): letters join, the order is right-to-left, the shadda in "أحمد حدّاد" sits on the dal, digits inside an RTL run stay in place. This was verified by rendering "أحمد حدّاد", "سارة خوري", a long compound name and English names and inspecting the PNGs; no reshaping library or fontconfig fallback was needed. Sample output: `invite-card/sample-ar.png`, `sample-en.png`, `sample-long.png`, plus `shape-test.png` (the raw shaping check). The prebuilt `linux-x64-gnu` binary installed with the package and renders here; Vercel's Node runtime uses the same binary. Output formats: JPEG (quality 90, about 400 KB) for the public card and WhatsApp sends, PNG for the admin download.
+
+## Routes
+- `GET /api/invite-card/[token]` (public, nodejs runtime): the guest's card as `image/jpeg`. Same security model as `/rsvp/[token]`: the unguessable token is the credential, malformed, unknown and draft-event tokens all give the same 404, per-IP limit 30 per 10 min plus per-token 20 per 10 min (applied only to real tokens). Headers: `Cache-Control: private, max-age=3600`, `X-Robots-Tag: noindex, nofollow, noarchive`, nosniff, `default-src 'none'`. Also in `robots.ts` disallow. 404 when no template has the card on; 503 when the renderer or image is unavailable.
+- `GET /api/admin/invitations/card-preview?templateId&name&language&x&y&align&nameSize&prefixSize&prefixAr&prefixEn&color&shadow&font&imageUrl` (withAdmin, 120 per minute per admin): renders the live preview for the editor; query values override the stored ones so unsaved changes are previewed; nothing is stored.
+- `GET /api/admin/invitations/events/[id]/invitees/[inviteeId]/card` (withAdmin): PNG attachment named after the guest (`Content-Disposition` with an ASCII fallback and a UTF-8 `filename*`). Scoped by event and guest id.
+- `GET /api/admin/invitations/render-message` now also returns `cardUrl` and `hasCard`, and appends the card link line to the manual click-to-chat text only when the new setting `includeCardLinkInText` is on.
+
+## Data model (SQL Part 3, Prisma)
+- `InviteTemplate.cardEnabled BOOLEAN NOT NULL DEFAULT false`, `cardImageUrl TEXT NOT NULL DEFAULT ''` ('' = built-in poster, else an https image URL or a Google Drive file id), `cardConfig TEXT NOT NULL DEFAULT ''` (JSON, validated and clamped server side: x, y 0..100; nameSize 1.5..15; prefixSize 0.8..10; align right|center|left; font kufi|naskh|sans; colour #rrggbb; shadow; prefix texts up to 80 characters; unknown keys dropped).
+- `UPDATE ... SET cardEnabled = true WHERE id IN ('tpl_default_en','tpl_default_ar') AND cardEnabled = false`: the two seeded defaults use the built-in poster card.
+- `InviteSettings.includeCardLinkInText BOOLEAN NOT NULL DEFAULT false`.
+
+## Admin UI
+- Template editor: "Personalised card" section with the switch, image source (built-in poster or URL / Drive id), sliders for x, y, name size and prefix size, alignment, font, colour, prefix text per language, shadow, and a live preview rendered by `card-preview` (debounced) with a sample name field (default "أحمد حداد", "Try a long name" button, Arabic/English sample switch). Card values are saved with the template (create and update). The static-image block is hidden while the card is on, since the card replaces it.
+- Guest table: "Download card" (PNG) and "Copy card link" per row, shown when any template has the card on.
+- Send panel: explains that with the Manual provider the card must be attached by hand (download, then attach in WhatsApp) and that Meta, Personal and OpenWA send it automatically as the image with the message as caption.
+- Provider settings: "Add the guest's card link as a line in the manual click-to-chat message" (off by default; the RSVP page already shows the card).
+
+## Guest RSVP page
+The personalised card appears at the top of the card, full width, rounded, with a "Save my invitation" (حفظ بطاقة الدعوة) download link under it. If the image fails to load the page hides it and works as before; if the card lookup fails the page still renders.
+
+## Sending
+When the message's template has `cardEnabled`, `sendMessages` renders that guest's card (JPEG) and passes it as the media: Meta uploads the bytes and sends `image` with the message as caption (the existing long-caption split still applies), the personal bridge receives `mediaData`, OpenWA `sendImage`. The template's static image is not loaded for card templates. A render failure fails only that message (status FAILED, error "The personalised card could not be rendered: ...") so Retry failed can pick it up. Templates without the card keep the static-image behaviour unchanged. `send` and `retry-failed` are listed in `outputFileTracingIncludes` so their functions carry the fonts and the poster.
+
+## Verification (sandbox)
+- `tsc --noEmit`: 0 errors (Prisma client generated with `--no-engine`). ESLint on all changed files: 0 errors, 0 warnings.
+- Vitest: 16 files, 282 tests passing (21 new): config clamping and validation (limits, enums, colour, prefix cleaning, unknown keys dropped, template picker stores clamped JSON and rejects bad types, http and private URLs), long-name shrink and two-line wrap, card template choice, public route 404s (malformed without a DB call, unknown, draft event, no card template) with noindex header, admin card routes 401 without a session (also added to the every-route 401 test), send path renders the card for card templates and keeps the static image otherwise, render failure fails only that message, and a rendering smoke test that produces a real PNG with an Arabic name (skips with a warning only if the native binary is missing; it ran here).
+- `next build` with `--max-old-space-size=4096`: succeeds. Trace check: `route.js.nft.json` of `/api/invite-card/[token]`, `card-preview`, the per-guest `card` route, `send` and `retry-failed` each list the four TTFs, `public/invitations/imshi-ta-nimshi.jpg` and `skia.linux-x64-gnu.node` (musl too). The standalone output contains the fonts and the poster, and a render from inside `.next/standalone` works.
+- Standalone server smoke: `/api/invite-card/<token>` gives 503 with noindex and no-store when no database is configured, 404 for a malformed token, `card-preview` 401 without a session, robots.txt disallows `/api/invite-card/`, the poster is served at `/invitations/imshi-ta-nimshi.jpg`.
+- SQL: the full `invitations.sql` ran twice on a fresh PostgreSQL (PGlite 17) and `invitations-card.sql` four times on top, and separately `invitations-card.sql` twice on a database that only had Parts 1 and 2 (production-like, with one default template inactive): no errors, columns and defaults present, both default templates `cardEnabled = true`, `isActive` untouched.
+- Sample cards rendered and inspected: Arabic name, English name, very long Arabic name (`invite-card/sample-*.png`).
+
+## Not verified
+- A live database and a real deployment (Prisma's engine cannot be downloaded in the sandbox). The nodejs runtime on Vercel: `@napi-rs/canvas` ships a prebuilt `linux-x64-gnu` binary that works with glibc Lambda images; if a preview deploy logs "The card renderer is not available", check the function logs for the native module error; the binary package `@napi-rs/canvas-linux-x64-gnu` is a plain optional dependency pulled in by `pnpm install`.
+- A real WhatsApp send with a per-guest image through Meta, the bridge or OpenWA (the media path itself is the one that already existed for static images).
+- The look of the editor, the preview and the RSVP page in a browser. Admin UI copy is English, guest-facing Arabic strings ("دعوة خاصة إلى", "بطاقة دعوتكم الشخصية", "حفظ بطاقة الدعوة", "بطاقة دعوتك الشخصية") should get a native proofread.
+- Function size: each card route carries about 20 MB of Skia binaries plus 1.2 MB of fonts, well under Vercel's limit, but not measured on Vercel.
+
+## Deploy
+1. Run `invitations-card.sql` in the Supabase SQL editor first (production, safe to re-run). It only adds columns with defaults and flips `cardEnabled` on the two default templates.
+2. In your clone: `git fetch && git checkout -b feature/invite-card origin/main && git am invite-card-feature.patch`.
+3. `pnpm install` (adds `@napi-rs/canvas`), `pnpm prisma generate`, `pnpm test`, `pnpm build`.
+4. Push and open the Vercel preview. Admin, Invitations, event, Templates: edit "Default (Arabic)", the Personalised card section shows the live preview. Move the sliders if you want a different spot, save.
+5. Open a guest's RSVP link: the card with the name is at the top. Download card on a guest row gives the PNG for manual WhatsApp sending.
+6. Merge to main.
+
+---
+
+# Second pass (WhatsApp parity), earlier notes
+
+Branch `feature/invitations-rsvp`: two commits on top of `origin/main` 778254c.
+1. `c8c17b8` first version (events, guests, import, templates, click-to-chat, public RSVP).
+2. `dad6de8` this pass: automated sending, provider settings, inbound replies, sheet tabs, template images, message status, backup, health.
+
+`invitations-PARITY.md` lists every function of the reference system (hamza-and-shouq) and how LORA covers it. Every row is DONE or REPLACED BY.
+
+## What the admin can now do
+- Connect a WhatsApp provider on `/admin/invitations/settings`: Meta Cloud API (recommended), a personal number through the optional bridge, OpenWA, or stay on manual click-to-chat. Status pill, test connection, QR code, sender phone, write-only secret fields with a "Configured" indicator, health panel.
+- Keep several templates per language, with one active template per language, an optional image (uploaded to Google Drive or a pasted link), and the placeholders `{{name}} {{event}} {{date}} {{location}} {{rsvp_link}} {{attending_link}} {{not_attending_link}} {{phone}}`. Live preview.
+- Import from a Google Sheet: Detect tabs, see each real tab with row and contact counts and a preview, tick the tabs (none ticked by default), import the ticked ones. Arabic and English headers, column guessing when the header is not recognised.
+- Prepare messages (READY per guest), tick guests, Send selected (type `SEND SELECTED`), watch the progress bar, see READY / SENT / FAILED chips with the error as a tooltip, Retry failed.
+- Guests click the RSVP link (or the attending / not attending link, which preselects the answer) or reply YES / NO / نعم / لا on WhatsApp.
+- Live counters refresh every 10 seconds. Export CSV (all, attending, not attending, no response) and a one click JSON backup of an event.
+
+## Routes
+
+Admin (all through `inviteAdmin` which wraps `withAdmin`, plus the middleware cookie check):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET, POST | `/api/admin/invitations/events` | list with stats, create |
+| GET, PUT, DELETE | `/api/admin/invitations/events/[id]` | read, update, delete (cascades guests and messages) |
+| GET, POST | `/api/admin/invitations/events/[id]/invitees` | list (now with message status), create |
+| PUT, DELETE | `/api/admin/invitations/events/[id]/invitees/[inviteeId]` | update, delete |
+| POST | `/api/admin/invitations/events/[id]/import` | `{csv}`, `{sheetUrl}` or `{sheetUrl, tabs:[names]}`, `{commit, defaultLanguage}`. `tabs` must not be empty |
+| GET | `/api/admin/invitations/events/[id]/export?rsvp=YES\|NO\|PENDING` | CSV |
+| GET | `/api/admin/invitations/events/[id]/backup` | JSON backup (event, guests, messages, templates used) |
+| POST | `/api/admin/invitations/sheets/detect` | `{sheetUrl}` returns tabs with counts and preview |
+| GET, POST | `/api/admin/invitations/templates` | list, create |
+| PUT, DELETE | `/api/admin/invitations/templates/[id]` | update (including `isActive`, `mediaUrl`), delete |
+| GET, POST, DELETE | `/api/admin/invitations/templates/[id]/media` | preview, upload (multipart `file`) to Drive, remove |
+| GET | `/api/admin/invitations/render-message?inviteeId&templateId` | filled message, links, wa.me URL |
+| POST | `/api/admin/invitations/mark-sent` | manual path, `{inviteeIds, via, confirm}` |
+| GET, PUT | `/api/admin/invitations/settings` | provider settings. GET returns booleans and masked hints only. PUT secrets are write-only and encrypted |
+| GET, POST | `/api/admin/invitations/status` | live provider check. POST `{action:"start"}` starts the bridge QR session |
+| POST | `/api/admin/invitations/prepare` | `{eventId, inviteeIds?, templateId?}` create or refresh READY messages |
+| POST | `/api/admin/invitations/send` | `{eventId, messageIds \| inviteeIds, confirm:"SEND SELECTED"}`, `maxDuration = 300` |
+| POST | `/api/admin/invitations/retry-failed` | `{eventId, confirm}`, `maxDuration = 300` |
+| GET | `/api/admin/invitations/health` | health panel data |
+
+Public:
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/rsvp/[token]` | `?response=YES\|NO` only preselects, never records |
+| POST | `/api/rsvp/respond` | unchanged, per IP and per token rate limits |
+| GET | `/api/whatsapp/webhook` | Meta verification handshake, constant-time token compare, fails closed |
+| POST | `/api/whatsapp/webhook` | Meta incoming messages, X-Hub-Signature-256 checked when an app secret exists |
+| POST | `/api/whatsapp/inbound` | bridge and OpenWA replies, shared secret required, refuses everything if none is set |
+
+## Data model
+`invitations.sql` (full and idempotent, matches `prisma/schema.prisma`):
+- `InviteTemplate` gained `isActive`, `mediaUrl`, `mediaDriveId`, `mediaName`, `mediaMimeType`. Images are never stored in the database. Partial unique index: one active template per language.
+- `InviteMessage` (one current message per guest): id, eventId, inviteeId (unique), templateId, body, status READY|SENT|FAILED, provider, providerMessageId, error, sentAt, attempts, createdAt, plus updatedAt and the recipient snapshot (recipientName, recipientPhone, recipientSnapshotAt).
+- `InviteSettings` (single row, id = `main`, check constraint): provider, graphVersion, phoneNumberId, senderPhone, bridgeUrl, openwaApiUrl and the encrypted columns accessTokenEnc, bridgeTokenEnc, openwaApiKeyEnc, verifyTokenEnc, appSecretEnc, inboundSecretEnc. The verify token, app secret and inbound secret are encrypted as well (more than the brief asked), because they are secrets too.
+- `InviteEvent.sendLockedUntil` (serialises sends per event), `Invitee.sourceTab`.
+- Row level security is enabled on every invitation table.
+- Encryption: AES-256-GCM, random 96-bit IV per value, key derived with HKDF-SHA256 from `INVITE_ENC_KEY` (preferred) or `ADMIN_SECRET`, the column name is bound as authenticated data. There is no default key: without a key (16 characters or more) secrets cannot be saved and stored ones cannot be read. If you change the key later, enter the tokens again (the settings page shows "Cannot be decrypted").
+
+## Environment variables
+Existing: `DATABASE_URL`, `ADMIN_SECRET`, `NEXT_PUBLIC_SITE_URL`, `GOOGLE_DRIVE_CLIENT_EMAIL`, `GOOGLE_DRIVE_PRIVATE_KEY`, `GOOGLE_API_KEY` (optional).
+
+New, all optional except the key:
+| Variable | Needed for | Meaning |
+|---|---|---|
+| `INVITE_ENC_KEY` | saving any token or secret | 16+ random characters. If empty `ADMIN_SECRET` is used |
+| `INVITE_SEND_BUDGET_SECONDS` | sending | seconds one request may send (default 270, clamp 20 to 290). Use about 50 if your plan limits functions to 60 s. It also sets the batch size |
+| `META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID`, `META_GRAPH_VERSION`, `INVITE_INBOUND_SECRET`, `PERSONAL_WHATSAPP_API_URL`, `PERSONAL_WHATSAPP_TOKEN`, `OPENWA_API_URL`, `OPENWA_API_KEY`, `WHATSAPP_SENDER_PHONE` | alternative to the settings screen | used only when the database value is empty. The provider choice itself is always set in the settings screen |
+| `INVITE_DRIVE_FOLDER_ID` | image upload | Drive folder for template images (default: the existing events folder) |
+
+What each provider needs:
+- Meta: phone number ID, access token, verify token, app secret (strongly recommended), webhook URL entered in Meta. Public site URL must be correct.
+- Personal bridge: the `bridge/` server running somewhere always on, its URL, `BRIDGE_TOKEN` (same value as "Bridge token"), `INBOUND_SECRET` on the bridge equal to the "Inbound secret" in settings.
+- OpenWA: its URL, optional API key, "Inbound secret" if you want replies (webhook sends `X-Webhook-Secret`).
+- Sheet tab detection: either the service account (share the sheet with its email) or `GOOGLE_API_KEY` for a sheet shared as "anyone with the link", and the Google Sheets API enabled in the same Google Cloud project. Without credentials only the tab named by the gid in the link can be read.
+- Template image upload: the existing Drive service account (it has write scope). Otherwise paste an image link.
+
+## Connect the Meta WhatsApp Cloud API, step by step
+1. Go to developers.facebook.com, My Apps, Create App, type Business. Add the WhatsApp product. Link or create a Meta Business account.
+2. WhatsApp, API Setup: pick the sender number (the free test number works for tests, only for numbers you add as recipients; for real use add and verify your own number). Copy the **Phone number ID**.
+3. Create a permanent token: Business Settings, Users, System users, add a system user (Admin), Add assets (the app, full control), Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`, never expires. Copy it.
+4. App Settings, Basic: copy the **App secret**.
+5. In LORA: Admin, Invitations, WhatsApp settings. Provider Meta. Paste Phone number ID, access token and app secret. In "Webhook verify token" click Generate and copy the value. Save. Click Test connection: it should say `ready` with your number.
+6. Back in Meta: WhatsApp, Configuration, Webhook. Callback URL `https://<your site>/api/whatsapp/webhook` (shown on the settings page), Verify token = the value you generated. Verify and save. Then subscribe to the **messages** field.
+7. Send yourself a test: make an event with only your own number, set it to Open, Prepare messages, tick yourself, Send selected, type `SEND SELECTED`.
+8. Reply YES or نعم from that phone and watch the RSVP change within 10 seconds.
+
+Important Meta limit: Meta delivers free-form text and image messages only to people who wrote to your number in the previous 24 hours. A first contact needs an approved message template. This build sends free-form messages (exactly like the reference), so a first contact fails with Meta error 131047 and shows as FAILED with that text. Sending approved templates is not built yet and is the next step if Meta is the main channel.
+
+## How to use
+1. Settings: connect a provider (or stay on Manual).
+2. Event: create it, add date and place, keep it Draft while preparing.
+3. Guests: Import (Paste CSV, or Google Sheet then Detect tabs, tick the tabs, Preview, Confirm) or Add person.
+4. Templates: edit the wording, add an image, press Make active on the one you want. Use the Preview.
+5. Set the event to **Open** (sending is refused for Draft and Closed events, and guest links return 404 while Draft).
+6. Prepare messages (all guests, or the ticked ones). Tick guests, Send selected, type `SEND SELECTED`. Keep the page open until the bar completes. Failed ones: Retry failed.
+7. Watch the counters. Export CSV or the JSON backup from the guest table header.
+Manual path is unchanged: Open WhatsApp, press Send, Mark as sent.
+
+## Limits and behaviour to know
+- Throttle: one message every 3 s for personal and OpenWA, 200 ms for Meta. Batch per request: Meta up to 158, others 60 (with the default 270 s budget). The client loops, so any number of guests works, but the admin page must stay open.
+- One automated send per event at a time (a second click returns "A send is already running").
+- Messages already SENT are never sent again. A crash between the provider accepting a message and the database update (very unlikely) could leave a READY message that was in fact sent: check `attempts` and the phone before retrying.
+- The rate limiter is the existing in-memory one, so limits are per serverless instance.
+- Inbound replies: "1" and "2" also count as YES and NO. A number invited to two OPEN events at the same time is ambiguous, nothing is changed and the event is written to the audit log (action `WHATSAPP_RSVP_AMBIGUOUS`, without the number). Only OPEN events change. Nothing is ever sent back to a guest.
+- Without an app secret the Meta webhook accepts unsigned calls (still only exact phone matches of open events). Set the app secret.
+- Personal bridge and OpenWA: bulk sending from a personal number can get the number banned. The official Meta API is the recommended provider.
+- Images: JPEG or PNG, up to 3 MB. Uploaded files are made readable by link in Drive (the existing upload helper does this). Removing an image from a template does not delete the Drive file.
+- Sheet import re-reads the sheet on the confirm step, so it imports what the sheet contains at that moment (the preview shows the same rules).
+- If the deploy platform rejects `maxDuration = 300` for your plan, change it in `send/route.ts` and `retry-failed/route.ts` (for example to 60) and set `INVITE_SEND_BUDGET_SECONDS=50`.
+
+## Optional bridge
+`bridge/` (Dockerfile, `src/server.ts`, README). Not part of the Next build: excluded from the root `tsconfig.json` and ESLint. Hardened compared with the reference: it refuses to start without a 24+ character `BRIDGE_TOKEN`, every endpoint except `/healthz` needs the bearer token (constant-time compare), no CORS, never fetches URLs for callers, never logs tokens, numbers or message text, ignores group chats, runs as an unprivileged user, does not download a third-party WhatsApp Web version cache. Read `bridge/README.md` for the ban warning and setup.
+
+## Verification (sandbox)
+- `tsc --noEmit`: 0 errors (Prisma client generated with `--no-engine`, so types are real). A fresh clone of `origin/main` plus `git am` of the patch also gives 0 errors and the same test result.
+- ESLint on every changed file: 0 errors, 0 warnings. `prisma validate`: valid.
+- Vitest: 15 files, 261 tests, all passing. New coverage: encryption round trip, tamper detection, column binding, wrong key, no key; settings GET never returns a secret or ciphertext, PUT stores ciphertext only; webhook verify handshake (right, wrong, missing, no token configured, non-numeric challenge); signature validation (valid, wrong secret, tampered body, missing header); YES/NO parsing in English and Arabic (diacritics, hamza forms, Arabic-Indic digits, "not attending" is NO); button replies; ambiguous and unknown phones; inbound secret required; send route requires the exact confirm text, skips SENT, refuses manual, locks per event, writes snapshot before sending, honours time budget; throttle per provider; batch sizes; sheet tab detection with mocked Sheets API and mocked CSV export, none selected, cross-tab duplicates, column guessing; image sniffing, SSRF checks, Drive upload (mocked); provider error redaction (tokens never reach errors, messages or responses); every admin invitations route returns 401 without a session.
+- `next build` with `NODE_OPTIONS=--max-old-space-size=4096`: succeeds, all new routes listed. Production server smoke test: all admin routes 401 without a session, `/admin/invitations/settings` redirects to login, webhook and inbound return 503 when no database is configured (fail closed), unknown RSVP tokens return the same 404 with `X-Robots-Tag` and no-store.
+- `invitations.sql` run on real PostgreSQL: fresh install twice, upgrade from the first version SQL and three repeats, and re-run after deleting a default template. Verified: only one active template per language, single settings row, provider check, one message per guest, orphan messages blocked, template delete nulls the reference, event delete cascades, RLS on all five tables, clean rollback when the `Locale` enum is missing.
+
+## Security review (re-run)
+- Auth: all 19 admin invitation handlers go through `inviteAdmin`/`withAdmin` and the middleware. A test calls every handler without a session and expects 401.
+- Public writes: `/api/rsvp/respond` (token, rate limited), `/api/whatsapp/webhook` (verify token handshake, signature when an app secret exists, exact phone match, OPEN events only), `/api/whatsapp/inbound` (mandatory shared secret). The inbound route is a second public write endpoint compared with the first version. The existing site forms (contact, join, newsletter and so on) are unchanged.
+- Secrets: encrypted at rest, never in any API response, never in the frontend, never in logs (only error names), audit entries list field names only, errors are redacted before storage and display, API errors are generic. No secret, default credential or real guest data in the code, SQL, bridge or tests. `.env.example` has empty values.
+- Input: every body goes through size caps and explicit field picking (events, guests, templates, settings, send). No raw body reaches Prisma. Bridge and OpenWA URLs must be https (http only for localhost), no credentials in the URL, metadata addresses refused. Pasted image URLs: https only, private and loopback addresses refused (including after DNS resolution and on every redirect), 3 MB cap, content checked by magic bytes.
+- Rate limits: settings, status, prepare, send, retry, sheet detect, media upload (per admin); webhook, inbound and verification (per IP).
+- CSRF: the session cookie is SameSite=Lax, so cross-site POSTs do not carry it.
+- Known leftovers: `withAdmin` still returns raw error text for failures in its own pre-handler step (existing behaviour); the in-memory limiter is per instance; Drive upload makes the file public by link (existing helper behaviour).
+
+## Not verified
+- The app against a live database and a real deployment (Prisma's engine cannot be downloaded in the sandbox; routes were exercised with a mocked database, the SQL separately on real PostgreSQL).
+- A real WhatsApp send through Meta, the bridge or OpenWA, a real webhook call from Meta, a real QR scan, and the OpenWA endpoint names (`/sendText`, `/sendImage`, `/getConnectionState` are ported from the reference unchanged).
+- A real Google Sheets API call (tab detection, needs the Sheets API enabled), a real Drive upload and download.
+- The look of the admin pages and the RSVP page in a browser (no screenshots).
+- Arabic wording on the RSVP page, in the default templates and the reply keywords needs a native proofread.
+- `maxDuration = 300` on your Vercel plan.
+
+## Deploy
+1. Run `invitations.sql` in the Supabase SQL editor (production first, safe to re-run). It needs the existing `Locale` enum.
+2. In your clone of `lorajo`: `git checkout -b feature/invitations-rsvp && git am invitations-feature.patch` (if you already applied the first version, apply only the second commit).
+3. `pnpm install`, `pnpm prisma generate`, `pnpm test`, `pnpm build`.
+4. Vercel environment: make sure `ADMIN_SECRET` and `NEXT_PUBLIC_SITE_URL` are right. Add `INVITE_ENC_KEY` (random, 16+ characters, keep a copy). Optional: `INVITE_SEND_BUDGET_SECONDS`.
+5. Push the branch and open the Vercel preview. Settings page, Health panel: every line should be green for what you use.
+6. Connect Meta (steps above) or leave Manual. Test with an event that contains only your own number.
+7. Enable the Google Sheets API for the Drive service account project if you want tab detection, and share the sheet with the service account email.
+8. Merge to main.

@@ -53,6 +53,10 @@ export type TemplateRow = {
   mediaDriveId: string;
   mediaName: string;
   mediaMimeType: string;
+  cardEnabled: boolean;
+  cardImageUrl: string;
+  /** JSON of the card layout, '' = defaults. */
+  cardConfig: string;
 };
 
 export type Provider = "manual" | "meta" | "personal" | "openwa";
