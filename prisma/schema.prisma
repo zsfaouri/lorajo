@@ -167,6 +167,18 @@ model FooterColumn {
   updatedAt DateTime @updatedAt
 }
 
+/// Shared public-site strings (header, footer small print, forms, 404, SEO...). The default wording
+/// lives in src/lib/site-text.ts; a row here overrides one key for one language.
+model SiteText {
+  id        String   @id @default(cuid())
+  key       String
+  locale    Locale
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@unique([key, locale])
+}
+
 model Project {
   id          String       @id @default(cuid())
   locale      Locale

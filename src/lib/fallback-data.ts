@@ -1,3 +1,4 @@
+import { siteTextDefault } from "@/lib/site-text";
 import { defaultThemeTokens } from "@/lib/theme";
 import type {
   CmsPage,
@@ -14,18 +15,18 @@ export const fallbackTheme: ThemeTokens = defaultThemeTokens;
 
 export const fallbackNavigation: Record<LocaleCode, NavigationItemDto[]> = {
   en: [
-    { id: "nav-en-who", label: "WHO WE ARE", path: "/en/who-we-are", sortOrder: 1, isVisible: true },
+    { id: "nav-en-who", label: siteTextDefault("nav.whoWeAre", "en"), path: "/en/who-we-are", sortOrder: 1, isVisible: true },
     { id: "nav-en-what", label: "WHAT WE DO", path: "/en/what-we-do", sortOrder: 2, isVisible: true },
     { id: "nav-en-members", label: "FOUNDING MEMBERS", path: "/en/founding-members", sortOrder: 3, isVisible: true },
-    { id: "nav-en-gallery", label: "PHOTO GALLERY", path: "/en/photo-gallery", sortOrder: 4, isVisible: true },
-    { id: "nav-en-neighborhood-archive", label: "NEIGHBORHOOD ARCHIVE", path: "/en/neighborhood-archive", sortOrder: 5, isVisible: true },
-    { id: "nav-en-join-us", label: "JOIN US", path: "/en/join-us", sortOrder: 6, isVisible: true },
+    { id: "nav-en-gallery", label: siteTextDefault("nav.photoGallery", "en"), path: "/en/photo-gallery", sortOrder: 4, isVisible: true },
+    { id: "nav-en-neighborhood-archive", label: siteTextDefault("nav.neighborhoodArchive", "en"), path: "/en/neighborhood-archive", sortOrder: 5, isVisible: true },
+    { id: "nav-en-join-us", label: siteTextDefault("nav.joinUs", "en"), path: "/en/join-us", sortOrder: 6, isVisible: true },
   ],
   ar: [
-    { id: "nav-ar-who", label: "من نحن", path: "/ar/who-we-are", sortOrder: 1, isVisible: true },
+    { id: "nav-ar-who", label: siteTextDefault("nav.whoWeAre", "ar"), path: "/ar/who-we-are", sortOrder: 1, isVisible: true },
     { id: "nav-ar-what", label: "ماذا نفعل", path: "/ar/what-we-do", sortOrder: 2, isVisible: true },
     { id: "nav-ar-members", label: "الأعضاء المؤسسون", path: "/ar/founding-members", sortOrder: 3, isVisible: true },
-    { id: "nav-ar-gallery", label: "معرض الصور", path: "/ar/photo-gallery", sortOrder: 4, isVisible: true },
+    { id: "nav-ar-gallery", label: siteTextDefault("nav.photoGallery", "ar"), path: "/ar/photo-gallery", sortOrder: 4, isVisible: true },
   ],
 };
 
@@ -33,13 +34,13 @@ export const fallbackFooter: Record<LocaleCode, FooterColumnDto[]> = {
   en: [
     {
       id: "footer-en-main",
-      title: "LORA",
+      title: siteTextDefault("footer.brand", "en"),
       sortOrder: 1,
       content: {
-        text: "Luweibdeh old residents association",
-        location: "Amman, Paris square",
-        phone: "+962 7 7930 6500",
-        email: "info@lorajo.org",
+        text: siteTextDefault("footer.description", "en"),
+        location: siteTextDefault("footer.location", "en"),
+        phone: siteTextDefault("footer.phone", "en"),
+        email: siteTextDefault("footer.email", "en"),
       },
       links: [],
     },
@@ -52,8 +53,8 @@ export const fallbackFooter: Record<LocaleCode, FooterColumnDto[]> = {
       content: {
         text: "جمعية سكان جبل اللويبدة القدامى",
         location: "عمان، ميدان باريس",
-        phone: "+962 7 7930 6500",
-        email: "info@lorajo.org",
+        phone: siteTextDefault("footer.phone", "ar"),
+        email: siteTextDefault("footer.email", "ar"),
       },
       links: [],
     },

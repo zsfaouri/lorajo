@@ -8,14 +8,18 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { HeaderTexts } from "@/lib/site-text-keys";
 import type { LocaleCode, NavigationItemDto } from "@/types/cms";
 
 export function PublicHeader({
   locale,
   navigation,
+  texts,
 }: {
   locale: LocaleCode;
   navigation: NavigationItemDto[];
+  /** Site texts, group "Header". */
+  texts: HeaderTexts;
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -40,19 +44,19 @@ export function PublicHeader({
   return (
     <header className={cn("lora-public-header fixed inset-x-0 top-0 z-50 text-white", docked && "lora-public-header--docked")}>
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-[var(--space-page-x)] transition-all duration-500">
-        <Link href={`/${locale}`} className="lora-public-brand flex items-center gap-3" aria-label="LORA home">
+        <Link href={`/${locale}`} className="lora-public-brand flex items-center gap-3" aria-label={texts["header.homeAria"]}>
           <Image
             src="/lora/brand/lora-logo.png"
-            alt="LORA logo"
+            alt={texts["header.logoAlt"]}
             width={44}
             height={44}
             className="h-11 w-11 rounded-full bg-white/92 object-contain p-0.5"
             priority
           />
           <span className="flex flex-col leading-none">
-            <span className="text-lg font-medium">LORA</span>
+            <span className="text-lg font-medium">{texts["header.brand"]}</span>
             <span className="mt-1 text-[10px] uppercase tracking-[0.18em] opacity-60">
-              {locale === "ar" ? "اللويبدة" : "Luweibdeh"}
+              {texts["header.brandSub"]}
             </span>
           </span>
         </Link>
@@ -80,7 +84,7 @@ export function PublicHeader({
 
         <div className="hidden items-center gap-3 lg:flex">
           <Link href={otherPath} className="text-xs uppercase tracking-[0.18em] opacity-65 transition hover:opacity-100">
-            {otherLocale}
+            {texts["header.languageSwitch"]}
           </Link>
         </div>
 
@@ -90,7 +94,7 @@ export function PublicHeader({
           size="icon"
           className="text-current hover:bg-white/10 lg:hidden"
           onClick={() => setOpen((value) => !value)}
-          aria-label="Toggle navigation"
+          aria-label={texts["header.toggleNav"]}
         >
           {open ? <X size={18} /> : <Menu size={18} />}
         </Button>
@@ -110,7 +114,7 @@ export function PublicHeader({
               </Link>
             ))}
             <Link href={otherPath} onClick={() => setOpen(false)} className="text-sm uppercase tracking-[0.16em] text-white">
-              {otherLocale}
+              {texts["header.languageSwitch"]}
             </Link>
           </nav>
         </div>

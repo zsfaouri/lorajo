@@ -6,11 +6,14 @@ import { type HTMLMotionProps, type Variants, motion, useScroll, useTransform } 
 
 import { SectionFrame } from "@/components/sections/section-frame";
 import { bodyParagraphs, text } from "@/components/sections/section-content";
+import { def, defItem, defList } from "@/lib/content-schema";
+import { fillText } from "@/lib/site-text";
+import type { RichTextTexts } from "@/lib/site-text-keys";
 import { cn, isRecord } from "@/lib/utils";
 import type { CmsSection } from "@/types/cms";
 
-export function RichTextSection({ section }: { section: CmsSection }) {
-  if (section.variant === "what_we_do_gallery") return <WhatWeDoGallerySection section={section} />;
+export function RichTextSection({ section, texts }: { section: CmsSection; texts: RichTextTexts }) {
+  if (section.variant === "what_we_do_gallery") return <WhatWeDoGallerySection section={section} texts={texts} />;
 
   const paragraphs = bodyParagraphs(section.content);
 
@@ -52,15 +55,7 @@ const filterVariants: Variants = {
   },
 };
 
-const defaultImages = [
-  { src: "/lora/gallery/dar-al-anda-art-gallery.jpg", alt: "Dar Al-Anda", caption: "Cultural activity" },
-  { src: "/lora/gallery/square-de-paris.jpg", alt: "Paris Square", caption: "Public space" },
-  { src: "/lora/gallery/alsaadi-mosque.jpg", alt: "Al Saadi Mosque", caption: "Heritage landmark" },
-  { src: "/lora/gallery/blue-house-4.jpg", alt: "Blue House", caption: "Historical architecture" },
-  { src: "/lora/gallery/luzmila-hospital.jpg", alt: "Luzmila Hospital", caption: "Neighborhood landmark" },
-  { src: "/lora/gallery/luweibdeh-flower.jpg", alt: "Luweibdeh Flower", caption: "Local memory" },
-  { src: "/lora/gallery/dscf0022.jpg", alt: "Luweibdeh street detail", caption: "Street detail" },
-];
+const defaultImages = defList<"rich_text.what_we_do_gallery", { src: string; alt: string; caption?: string }>("rich_text.what_we_do_gallery", "images");
 
 function getImages(section: CmsSection) {
   const images = section.content.images;
@@ -69,8 +64,8 @@ function getImages(section: CmsSection) {
   return images
     .filter(isRecord)
     .map((image) => ({
-      src: typeof image.src === "string" ? image.src : "/lora/gallery/dar-al-anda-art-gallery.jpg",
-      alt: typeof image.alt === "string" ? image.alt : "LORA What We Do image",
+      src: typeof image.src === "string" ? image.src : defItem("rich_text.what_we_do_gallery", "images", "src"),
+      alt: typeof image.alt === "string" ? image.alt : defItem("rich_text.what_we_do_gallery", "images", "alt"),
       caption: typeof image.caption === "string" ? image.caption : undefined,
     }))
     .filter((image, index, allImages) => allImages.findIndex((candidate) => candidate.src === image.src) === index)
@@ -108,18 +103,18 @@ function ContainerAnimated({ transition, ...props }: HTMLMotionProps<"div">) {
   );
 }
 
-function WhatWeDoGallerySection({ section }: { section: CmsSection }) {
+function WhatWeDoGallerySection({ section, texts }: { section: CmsSection; texts: RichTextTexts }) {
   const paragraphs = bodyParagraphs(section.content);
   const images = getImages(section);
-  const title = text(section.content, "title", "What we do ?");
-  const subtitle = text(section.content, "subtitle", "Community work for cultural, environmental, and heritage continuity.");
+  const title = text(section.content, "title", def("rich_text.what_we_do_gallery", "title"));
+  const subtitle = text(section.content, "subtitle", def("rich_text.what_we_do_gallery", "subtitle"));
 
   return (
     <SectionFrame section={section} className="bg-[var(--color-soft-white)] !px-0 !py-0">
       <div className="mx-auto max-w-7xl px-5 pt-32 sm:px-8 lg:px-10">
         <ContainerStagger className="max-w-4xl">
           <ContainerAnimated>
-            <p className="mb-5 text-xs uppercase tracking-[0.22em] text-[var(--color-heritage-green)]">LORA</p>
+            <p className="mb-5 text-xs uppercase tracking-[0.22em] text-[var(--color-heritage-green)]">{text(section.content, "kicker", def("rich_text.what_we_do_gallery", "kicker"))}</p>
             <h1 className="max-w-3xl text-[clamp(3.4rem,8vw,7rem)] font-[var(--font-heading-weight)] leading-[0.9]">
               {title}
             </h1>
@@ -128,7 +123,7 @@ function WhatWeDoGallerySection({ section }: { section: CmsSection }) {
         </ContainerStagger>
       </div>
 
-      {images.length > 0 ? <ZoomParallax images={images} /> : null}
+      {images.length > 0 ? <ZoomParallax images={images} altTemplate={texts["media.parallaxAlt"]} /> : null}
 
       <div className="mx-auto max-w-7xl px-5 pb-28 sm:px-8 lg:px-10">
         <ContainerStagger className="grid gap-4 lg:grid-cols-2">
@@ -149,7 +144,7 @@ function WhatWeDoGallerySection({ section }: { section: CmsSection }) {
   );
 }
 
-function ZoomParallax({ images }: { images: Array<{ src: string; alt?: string; caption?: string }> }) {
+function ZoomParallax({ images, altTemplate }: { images: Array<{ src: string; alt?: string; caption?: string }>; altTemplate: string }) {
   const container = useRef<HTMLDivElement | null>(null);
   const { scrollYProgress } = useScroll({
     target: container,
@@ -186,7 +181,7 @@ function ZoomParallax({ images }: { images: Array<{ src: string; alt?: string; c
               <div className="relative h-[25vh] w-[25vw] overflow-hidden bg-black">
                 <Image
                   src={src}
-                  alt={alt || `Parallax image ${index + 1}`}
+                  alt={alt || fillText(altTemplate, { n: index + 1 })}
                   fill
                   className="object-cover"
                   sizes="(min-width: 1024px) 40vw, 70vw"

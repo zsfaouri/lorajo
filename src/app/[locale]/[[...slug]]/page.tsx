@@ -6,7 +6,10 @@ import { JoinUsPage } from "@/components/cms/join-us-page";
 import { MergedWhoWeArePage } from "@/components/cms/merged-who-we-are-page";
 import { getMembers, getPageBySlug } from "@/lib/cms-data";
 import { normalizeLocale, normalizeSlug } from "@/lib/cms-constants";
-import { absoluteUrl, defaultOgImage, defaultSeoDescription, pageAlternates, pagePath, seoImage, siteName, webPageJsonLd } from "@/lib/seo";
+import { absoluteUrl, defaultOgImage, pageAlternates, pagePath, seoImage, webPageJsonLd } from "@/lib/seo";
+import { pickTexts } from "@/lib/site-text";
+import { FOUNDER_TEXT_KEYS, JOIN_TEXT_KEYS } from "@/lib/site-text-keys";
+import { getSiteTexts } from "@/lib/site-text-server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -19,9 +22,11 @@ export async function generateMetadata({
   const { locale: rawLocale, slug: rawSlug } = await params;
   const locale = normalizeLocale(rawLocale);
   const slug = normalizeSlug(rawSlug);
+  const texts = await getSiteTexts(locale);
+  const siteName = texts["seo.siteName"];
   if (slug === "join-us") {
-    const title = "Join L.O.R.A | Membership Application";
-    const description = "Apply to join Luweibdeh Old Residents Association and support heritage preservation, cultural memory, and community life in Jabal Al-Luweibdeh.";
+    const title = texts["join.seoTitle"];
+    const description = texts["join.seoDescription"];
     const image = absoluteUrl(defaultOgImage);
     return {
       title,
@@ -32,7 +37,7 @@ export async function generateMetadata({
         description,
         url: pagePath(locale, slug),
         siteName,
-        images: [{ url: image, width: 1200, height: 630, alt: "Join L.O.R.A" }],
+        images: [{ url: image, width: 1200, height: 630, alt: texts["join.ogAlt"] }],
         locale: locale === "ar" ? "ar_JO" : "en_US",
         alternateLocale: [locale === "ar" ? "en_US" : "ar_JO"],
         type: "website",
@@ -48,7 +53,7 @@ export async function generateMetadata({
 
   const page = await getPageBySlug(locale, slug);
   const title = page?.seoTitle ?? page?.title ?? siteName;
-  const description = page?.seoDescription ?? defaultSeoDescription;
+  const description = page?.seoDescription ?? texts["seo.defaultDescription"];
   const image = page ? seoImage(page) : defaultOgImage;
 
   return {
@@ -93,7 +98,8 @@ export default async function CmsRoute({
   if (slug === "what-we-do" || slug === "founding-members") redirect(`/${locale}/who-we-are`);
 
   if (slug === "join-us") {
-    return <JoinUsPage locale={locale} />;
+    const texts = await getSiteTexts(locale);
+    return <JoinUsPage locale={locale} texts={pickTexts(texts, JOIN_TEXT_KEYS)} />;
   }
 
   const page = await getPageBySlug(locale, slug);
@@ -101,10 +107,10 @@ export default async function CmsRoute({
   if (!page) notFound();
 
   if (slug === "who-we-are") {
-    const [whatPage, members] = await Promise.all([getPageBySlug(locale, "what-we-do"), getMembers(locale)]);
+    const [whatPage, members, texts] = await Promise.all([getPageBySlug(locale, "what-we-do"), getMembers(locale), getSiteTexts(locale)]);
     return (
       <>
-        <MergedWhoWeArePage locale={locale} whoPage={page} whatPage={whatPage} members={members} />
+        <MergedWhoWeArePage locale={locale} whoPage={page} whatPage={whatPage} members={members} founderTexts={pickTexts(texts, FOUNDER_TEXT_KEYS)} />
         <script type="application/ld+json" suppressHydrationWarning dangerouslySetInnerHTML={{ __html: JSON.stringify(webPageJsonLd(page)) }} />
       </>
     );

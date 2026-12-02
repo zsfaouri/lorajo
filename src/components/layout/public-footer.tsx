@@ -5,6 +5,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Facebook, Instagram, Linkedin, Mail, Twitter } from "lucide-react";
 
+import { fillText } from "@/lib/site-text";
+import type { FooterTexts } from "@/lib/site-text-keys";
 import { cn } from "@/lib/utils";
 import type { FooterColumnDto, NavigationItemDto } from "@/types/cms";
 
@@ -44,33 +46,36 @@ export function PublicFooter({
   columns,
   navigation = [],
   className,
+  texts,
 }: {
   columns: FooterColumnDto[];
   navigation?: NavigationItemDto[];
   className?: string;
+  /** Site texts, group "Footer": the small print and the values used when the Footer page leaves a field out. */
+  texts: FooterTexts;
 }) {
   const primary = columns[0];
   const content =
     primary?.content && typeof primary.content === "object" && !Array.isArray(primary.content)
       ? (primary.content as Record<string, unknown>)
       : {};
-  const brandName = primary?.title ?? "LORA";
-  const brandDescription = getString(content.text, "Luweibdeh old residents association");
-  const email = getString(content.email, "info@lorajo.org");
-  const location = getString(content.location, "Amman, Paris square");
-  const phone = getString(content.phone, "+962 7 7930 6500");
-  const credit = getString(content.credit, "Website built by Zworks, Dubai");
+  const brandName = primary?.title ?? texts["footer.brand"];
+  const brandDescription = getString(content.text, texts["footer.description"]);
+  const email = getString(content.email, texts["footer.email"]);
+  const location = getString(content.location, texts["footer.location"]);
+  const phone = getString(content.phone, texts["footer.phone"]);
+  const credit = getString(content.credit, texts["footer.credit"]);
   const navLinks = getNavLinks(navigation, columns);
   const socialLinks: SocialLink[] = [
-    { icon: <Mail className="h-full w-full" />, href: `mailto:${email}`, label: "Email" },
+    { icon: <Mail className="h-full w-full" />, href: `mailto:${email}`, label: texts["footer.social.email"] },
     {
       icon: <Instagram className="h-full w-full" />,
-      href: getSocialString(content, "instagram") || "https://www.instagram.com/lora.amman?utm_source=ig_web_button_share_sheet&igsh=ZDNlZDc0MzIxNw==",
-      label: "Instagram",
+      href: getSocialString(content, "instagram") || texts["footer.instagramUrl"],
+      label: texts["footer.social.instagram"],
     },
-    { icon: <Facebook className="h-full w-full" />, href: getSocialString(content, "facebook") || "https://www.facebook.com/lora.amman", label: "Facebook" },
-    { icon: <Linkedin className="h-full w-full" />, href: getSocialString(content, "linkedin"), label: "LinkedIn" },
-    { icon: <Twitter className="h-full w-full" />, href: getSocialString(content, "x"), label: "X" },
+    { icon: <Facebook className="h-full w-full" />, href: getSocialString(content, "facebook") || texts["footer.facebookUrl"], label: texts["footer.social.facebook"] },
+    { icon: <Linkedin className="h-full w-full" />, href: getSocialString(content, "linkedin"), label: texts["footer.social.linkedin"] },
+    { icon: <Twitter className="h-full w-full" />, href: getSocialString(content, "x"), label: texts["footer.social.x"] },
   ].filter((link) => link.href);
 
   return (
@@ -96,9 +101,9 @@ export function PublicFooter({
               </div>
 
               <div className="mb-8 mt-4 flex gap-4">
-                {socialLinks.map((link) => (
+                {socialLinks.map((link, index) => (
                   <Link
-                    key={link.label}
+                    key={`${index}-${link.href}`}
                     href={link.href}
                     className="text-black/45 transition-colors hover:text-black"
                     target={link.href.startsWith("mailto:") ? undefined : "_blank"}
@@ -124,7 +129,7 @@ export function PublicFooter({
 
           <div className="mt-20 flex flex-col items-center justify-center gap-2 px-4 md:mt-24 md:flex-row md:items-center md:justify-between md:gap-1 md:px-0">
             <p className="text-center text-base text-black/48 md:text-left">
-              &copy;{new Date().getFullYear()} {brandName}. All rights reserved.
+              {fillText(texts["footer.copyright"], { year: new Date().getFullYear(), brand: brandName })}
             </p>
             <p className="text-center text-base text-black/48 md:text-right">{credit}</p>
           </div>
@@ -141,7 +146,7 @@ export function PublicFooter({
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-black to-black/80 shadow-lg sm:h-16 sm:w-16 md:h-24 md:w-24">
             <Image
               src="/lora/brand/lora-logo.png"
-              alt="LORA logo"
+              alt={texts["footer.logoAlt"]}
               width={78}
               height={78}
               className="h-9 w-9 rounded-full object-contain sm:h-12 sm:w-12 md:h-[4.6rem] md:w-[4.6rem]"

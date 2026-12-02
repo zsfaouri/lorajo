@@ -1,3 +1,4 @@
+import { def } from "@/lib/content-schema";
 import { isRecord } from "@/lib/utils";
 
 export function text(content: Record<string, unknown>, key: string, fallback = "") {
@@ -18,11 +19,11 @@ export function cta(content: Record<string, unknown>) {
   return label && href ? { label, href } : null;
 }
 
-export function imageSrc(content: Record<string, unknown>, fallback = "/lora/gallery/luweibdeh-flower.jpg") {
+export function imageSrc(content: Record<string, unknown>, fallback = def("hero.default", "image")) {
   return typeof content.image === "string" ? content.image : fallback;
 }
 
-export function logoSrc(content: Record<string, unknown>, fallback = "/lora/brand/lora-logo.png") {
+export function logoSrc(content: Record<string, unknown>, fallback = def("hero.default", "logo")) {
   return typeof content.logo === "string" ? content.logo : fallback;
 }
 

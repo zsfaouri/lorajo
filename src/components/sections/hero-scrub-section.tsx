@@ -5,6 +5,7 @@ import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
+import { def, defList } from "@/lib/content-schema";
 import { isRecord } from "@/lib/utils";
 import type { CmsSection } from "@/types/cms";
 
@@ -22,6 +23,7 @@ type HeroScrubProps = {
   frameUrl: (index: number) => string;
   titleTop: string;
   titleBottom: string;
+  ariaLabel: string;
   bgClassName?: string;
   accentHex?: string;
   defaultAspect?: number;
@@ -46,6 +48,7 @@ export function HeroScrub({
   frameUrl,
   titleTop,
   titleBottom,
+  ariaLabel,
   bgClassName = "bg-black",
   accentHex = "#01963c",
   defaultAspect = 16 / 9,
@@ -260,7 +263,7 @@ export function HeroScrub({
       ref={sectionRef}
       className={`relative w-full overflow-clip text-white ${bgClassName}`}
       style={{ height: tallHeight }}
-      aria-label="Cinematic scroll-scrubbed hero"
+      aria-label={ariaLabel}
     >
       <div
         ref={stickyRef}
@@ -343,16 +346,7 @@ export function HeroScrub({
   );
 }
 
-const defaultFrames = [
-  "/lora/gallery/luweibdeh-flower.jpg",
-  "/lora/gallery/square-de-paris.jpg",
-  "/lora/gallery/dar-al-anda-art-gallery.jpg",
-  "/lora/gallery/blue-house-4.jpg",
-  "/lora/gallery/alsaadi-mosque.jpg",
-  "/lora/gallery/luzmila-hospital.jpg",
-  "/lora/gallery/dscf0022.jpg",
-  "/lora/gallery/luweibdeh-flower-2.jpg",
-].filter(Boolean);
+const defaultFrames = defList("hero.editorial_fullscreen", "heroScrubFrames").filter(Boolean);
 
 function getStringSetting(settings: Record<string, unknown>, key: string, fallback: string) {
   const value = settings[key];
@@ -379,10 +373,10 @@ function getFrameUrls(section: CmsSection) {
   return urls.length > 0 ? urls : defaultFrames;
 }
 
-export function HeroScrubSection({ section }: { section: CmsSection }) {
+export function HeroScrubSection({ section, ariaLabel }: { section: CmsSection; ariaLabel: string }) {
   const frames = useMemo(() => getFrameUrls(section), [section]);
-  const titleTop = getStringSetting(section.settings, "titleTop", String(section.content.title ?? "LORA"));
-  const titleBottom = getStringSetting(section.settings, "titleBottom", "LUWEIBDEH");
+  const titleTop = getStringSetting(section.settings, "titleTop", String(section.content.title ?? def("hero.editorial_fullscreen", "title")));
+  const titleBottom = getStringSetting(section.settings, "titleBottom", def("hero.editorial_fullscreen", "titleBottom"));
   const accentHex = getStringSetting(section.settings, "accentHex", "#01963c");
   const defaultAspect = getNumberSetting(section.settings, "defaultAspect", 16 / 9);
 
@@ -392,6 +386,7 @@ export function HeroScrubSection({ section }: { section: CmsSection }) {
       frameUrl={(index) => frames[index % frames.length]}
       titleTop={titleTop}
       titleBottom={titleBottom}
+      ariaLabel={ariaLabel}
       bgClassName="bg-[var(--color-black)]"
       accentHex={accentHex}
       defaultAspect={defaultAspect}

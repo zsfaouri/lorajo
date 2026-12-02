@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 
 import { numberSetting, text } from "@/components/sections/section-content";
+import { def } from "@/lib/content-schema";
 import type { CmsSection } from "@/types/cms";
 
 export function VideoScrollHeroSection({ section }: { section: CmsSection }) {
@@ -15,7 +16,7 @@ export function VideoScrollHeroSection({ section }: { section: CmsSection }) {
   const videoSrc =
     typeof section.settings.videoSrc === "string"
       ? section.settings.videoSrc
-      : "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4";
+      : def("video_scroll_hero", "videoSrc");
   const [scrollScale, setScrollScale] = useState(startScale);
 
   useEffect(() => {
@@ -68,7 +69,7 @@ export function VideoScrollHeroSection({ section }: { section: CmsSection }) {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.55, duration: 0.8, type: "spring", stiffness: 200, damping: 25 }}
                 >
-                  {text(section.content, "title", "LORA")}
+                  {text(section.content, "title", def("video_scroll_hero", "title"))}
                 </motion.h1>
                 <motion.p
                   className="mt-5 text-lg text-white/78 md:text-2xl"
@@ -76,7 +77,7 @@ export function VideoScrollHeroSection({ section }: { section: CmsSection }) {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.75, duration: 0.8, type: "spring", stiffness: 200, damping: 25 }}
                 >
-                  {text(section.content, "subtitle", "Luweibdeh Old Residents Association")}
+                  {text(section.content, "subtitle", def("video_scroll_hero", "subtitle"))}
                 </motion.p>
                 <motion.p
                   className="mt-5 text-xs uppercase tracking-[0.18em] text-[var(--color-jasmine)]"
@@ -84,7 +85,7 @@ export function VideoScrollHeroSection({ section }: { section: CmsSection }) {
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.95, duration: 0.8 }}
                 >
-                  {text(section.content, "tagline", "Our cultural heritage is our identity")}
+                  {text(section.content, "tagline", def("video_scroll_hero", "tagline"))}
                 </motion.p>
               </div>
             </motion.div>

@@ -6,6 +6,9 @@ import { useMemo, useState } from "react";
 
 import { SectionFrame } from "@/components/sections/section-frame";
 import { Input } from "@/components/ui/input";
+import { def } from "@/lib/content-schema";
+import { fillText } from "@/lib/site-text";
+import type { ArchiveTexts } from "@/lib/site-text-keys";
 import { cn } from "@/lib/utils";
 import type { CmsSection, NeighborhoodArchiveItem } from "@/types/cms";
 
@@ -33,16 +36,20 @@ function ArchiveImage({ item }: { item: NeighborhoodArchiveItem }) {
 export function NeighborhoodArchiveSection({
   section,
   items,
+  texts,
 }: {
   section: CmsSection;
   items: NeighborhoodArchiveItem[];
+  /** Site texts, group "Archive". */
+  texts: ArchiveTexts;
 }) {
   const [query, setQuery] = useState("");
-  const title = typeof section.content.title === "string" ? section.content.title : "Neighborhood Archive";
+  const title = typeof section.content.title === "string" ? section.content.title : def("neighborhood_archive", "title");
+  const kicker = typeof section.content.kicker === "string" ? section.content.kicker : def("neighborhood_archive", "kicker");
   const subtitle =
     typeof section.content.subtitle === "string"
       ? section.content.subtitle
-      : "A searchable library of neighborhood names, photographs, videos, and memory fragments from Jabal Al-Luweibdeh.";
+      : def("neighborhood_archive", "subtitle");
 
   const names = useMemo(() => [...new Set(items.map((item) => item.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [items]);
   const filtered = useMemo(() => {
@@ -56,19 +63,19 @@ export function NeighborhoodArchiveSection({
       <div className="mx-auto grid max-w-7xl gap-10">
         <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-end">
           <div>
-            <p className="text-xs uppercase tracking-[0.22em] text-[var(--color-heritage-green)]">LORA archive</p>
+            <p className="text-xs uppercase tracking-[0.22em] text-[var(--color-heritage-green)]">{kicker}</p>
             <h2 className="mt-5 text-[clamp(3.2rem,8vw,7.5rem)] font-[var(--font-heading-weight)] uppercase leading-[0.88]">
               {title}
             </h2>
           </div>
           <div className="grid gap-5">
             <p className="max-w-2xl text-lg leading-8 text-black/62">{subtitle}</p>
-            <label className="relative block" aria-label="Search archive by name">
+            <label className="relative block" aria-label={texts["archive.searchAria"]}>
               <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-black/38" />
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by name"
+                placeholder={texts["archive.searchPlaceholder"]}
                 className="h-14 rounded-full border-black/15 bg-white pl-12 text-base shadow-sm"
               />
             </label>
@@ -94,7 +101,7 @@ export function NeighborhoodArchiveSection({
 
           <aside className="hidden h-fit rounded-md border border-black/10 bg-white p-4 shadow-sm lg:block">
             <div className="flex items-center justify-between border-b border-black/10 pb-3">
-              <p className="text-sm font-medium text-black">Names library</p>
+              <p className="text-sm font-medium text-black">{texts["archive.namesLibrary"]}</p>
               <span className="text-xs text-black/42">{names.length}</span>
             </div>
             <div className="mt-3 grid max-h-[420px] gap-1 overflow-auto">
@@ -116,13 +123,13 @@ export function NeighborhoodArchiveSection({
 
           <main className="grid gap-5">
             <div className="flex items-center justify-between border-b border-black/10 pb-3">
-              <p className="text-sm uppercase tracking-[0.16em] text-black/45">Archive records</p>
-              <span className="text-sm text-black/50">{filtered.length} shown</span>
+              <p className="text-sm uppercase tracking-[0.16em] text-black/45">{texts["archive.records"]}</p>
+              <span className="text-sm text-black/50">{fillText(texts["archive.shown"], { count: filtered.length })}</span>
             </div>
 
             {filtered.length === 0 ? (
               <div className="rounded-md border border-dashed border-black/15 bg-white p-10 text-center text-sm text-black/50">
-                No archive records match this name.
+                {texts["archive.noMatch"]}
               </div>
             ) : (
               <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
@@ -131,7 +138,7 @@ export function NeighborhoodArchiveSection({
                     <div className="relative aspect-[4/3] bg-black">
                       <ArchiveImage item={item} />
                       <span className="absolute left-3 top-3 rounded-full bg-white/88 px-3 py-1 text-[11px] uppercase tracking-[0.14em] text-black">
-                        {item.mediaType === "VIDEO" ? "Video" : "Picture"}
+                        {item.mediaType === "VIDEO" ? texts["archive.badgeVideo"] : texts["archive.badgePicture"]}
                       </span>
                       {item.folder ? (
                         <span className="absolute bottom-3 left-3 rounded-full bg-black/62 px-3 py-1 text-[11px] uppercase tracking-[0.14em] text-white">

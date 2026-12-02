@@ -3,15 +3,18 @@
 import Image from "next/image";
 import { useState } from "react";
 
+import { fillText } from "@/lib/site-text";
+import type { FounderTexts } from "@/lib/site-text-keys";
 import type { MemberDto } from "@/types/cms";
 
 type Props = {
   member: MemberDto;
+  texts: FounderTexts;
 };
 
-export function FounderFlipCard({ member }: Props) {
+export function FounderFlipCard({ member, texts }: Props) {
   const [flipped, setFlipped] = useState(false);
-  const title = member.title ?? "Founding member";
+  const title = member.title ?? texts["founder.defaultTitle"];
   const backText = member.bio?.trim() || `${member.name} · ${title}`;
 
   return (
@@ -19,7 +22,7 @@ export function FounderFlipCard({ member }: Props) {
       type="button"
       className={`lora-merged-step lora-merged-founder-card${flipped ? " is-flipped" : ""}`}
       aria-pressed={flipped}
-      aria-label={`${member.name}. Click to ${flipped ? "show photo" : "read details"}.`}
+      aria-label={fillText(flipped ? texts["founder.ariaShowPhoto"] : texts["founder.ariaReadDetails"], { name: member.name })}
       onClick={() => setFlipped((current) => !current)}
     >
       <span className="lora-merged-founder-card__inner">

@@ -3,63 +3,43 @@
 import { useEffect, useRef, useState } from "react";
 
 import { shouldAutoRecord, type RsvpAnswer as Answer, type RsvpState } from "@/lib/rsvp-auto";
+import { defaultSiteTexts, fillText } from "@/lib/site-text";
+import type { RsvpTexts } from "@/lib/site-text-keys";
 
 type Language = "EN" | "AR";
 
-const COPY = {
-  EN: {
-    brand: "Luweibdeh Old Residents Association",
-    yes: "Attending",
-    no: "Not attending",
-    party: "How many guests, including you",
-    note: "Note (optional)",
-    notePlaceholder: "Anything you would like us to know",
-    save: "Save",
-    saving: "Saving...",
-    savedDetails: "Saved",
-    sending: "Sending...",
-    recording: "Recording your answer...",
-    thanksYes: "You are attending. Thank you, we look forward to seeing you.",
-    thanksNo: "You will not be attending. Thank you for letting us know.",
-    recordedAt: (t: string) => `Recorded ${t}`,
-    change: "Change my answer",
-    closed: "Responses for this event are now closed. Please contact the association if you need to make a change.",
-    errorGeneric: "We could not send your answer. Please try again.",
-    errorRate: "Too many attempts. Please wait a moment and try again.",
-    cardAlt: (n: string) => `Invitation for ${n}`,
-    saveCard: "Save invitation",
-    invitationFor: "A personal invitation for",
-    date: "Date",
-    time: "Time",
-    location: "Location",
-  },
-  AR: {
-    brand: "جمعية سكان جبل اللويبدة القدامى",
-    yes: "سأحضر",
-    no: "أعتذر عن الحضور",
-    party: "عدد الضيوف بمن فيهم أنتم",
-    note: "ملاحظة (اختياري)",
-    notePlaceholder: "أي أمر ترغبون في إبلاغنا به",
-    save: "حفظ",
-    saving: "جارٍ الحفظ...",
-    savedDetails: "تم الحفظ",
-    sending: "جارٍ الإرسال...",
-    recording: "جارٍ تسجيل إجابتكم...",
-    thanksYes: "تم تسجيل حضوركم. شكراً لكم، بانتظاركم.",
-    thanksNo: "تم تسجيل اعتذاركم. شكراً لإبلاغنا.",
-    recordedAt: (t: string) => `تم التسجيل ${t}`,
-    change: "تغيير إجابتي",
-    closed: "تم إغلاق باب الردود على هذه الدعوة. يرجى التواصل مع الجمعية لإجراء أي تعديل.",
-    errorGeneric: "تعذر إرسال إجابتكم. يرجى المحاولة مرة أخرى.",
-    errorRate: "محاولات كثيرة. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.",
-    cardAlt: (n: string) => `دعوة ${n}`,
-    saveCard: "حفظ الدعوة",
-    invitationFor: "دعوة خاصة إلى",
-    date: "التاريخ",
-    time: "الوقت",
-    location: "المكان",
-  },
-} as const;
+/**
+ * The wording of this page. The strings are site texts (Admin > Site texts > Invitation reply
+ * page), in the guest's language; without the prop the built-in defaults are used.
+ */
+function copyFrom(texts: RsvpTexts) {
+  return {
+    brand: texts["rsvp.brand"],
+    yes: texts["rsvp.yes"],
+    no: texts["rsvp.no"],
+    party: texts["rsvp.party"],
+    note: texts["rsvp.note"],
+    notePlaceholder: texts["rsvp.notePlaceholder"],
+    save: texts["rsvp.save"],
+    saving: texts["rsvp.saving"],
+    savedDetails: texts["rsvp.savedDetails"],
+    sending: texts["rsvp.sending"],
+    recording: texts["rsvp.recording"],
+    thanksYes: texts["rsvp.thanksYes"],
+    thanksNo: texts["rsvp.thanksNo"],
+    recordedAt: (t: string) => fillText(texts["rsvp.recordedAt"], { time: t }),
+    change: texts["rsvp.change"],
+    closed: texts["rsvp.closed"],
+    errorGeneric: texts["rsvp.errorGeneric"],
+    errorRate: texts["rsvp.errorRate"],
+    cardAlt: (n: string) => fillText(texts["rsvp.cardAlt"], { name: n }),
+    saveCard: texts["rsvp.saveCard"],
+    invitationFor: texts["rsvp.invitationFor"],
+    date: texts["rsvp.date"],
+    time: texts["rsvp.time"],
+    location: texts["rsvp.location"],
+  };
+}
 
 type Saved = { rsvp: Answer; partySize: number; note: string; respondedAt: string | null; fromLink: boolean };
 
@@ -78,6 +58,8 @@ type Props = {
   preselect?: Answer | null;
   /** The personalised card (the design with the guest's name and the event details). */
   cardUrl: string;
+  /** Site texts for the guest's language (group "Invitation reply page"). */
+  texts?: RsvpTexts;
 };
 
 /** LORA heritage green and the dark poster background. */
@@ -108,7 +90,7 @@ function Check() {
 }
 
 export function RsvpForm(props: Props) {
-  const t = COPY[props.language];
+  const t = copyFrom(props.texts ?? defaultSiteTexts(props.language === "AR" ? "ar" : "en"));
   const ar = props.language === "AR";
   const [saved, setSaved] = useState<Saved | null>(
     props.initial.rsvp === "PENDING"

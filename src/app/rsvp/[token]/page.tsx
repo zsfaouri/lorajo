@@ -8,6 +8,9 @@ import { eventValuesFor } from "@/lib/invite-template";
 import { isWellFormedToken } from "@/lib/invite-token";
 import { rateLimit } from "@/lib/rate-limit";
 import { parseResponseParam } from "@/lib/rsvp-auto";
+import { pickTexts } from "@/lib/site-text";
+import { RSVP_TEXT_KEYS } from "@/lib/site-text-keys";
+import { getSiteTexts } from "@/lib/site-text-server";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +66,7 @@ export default async function RsvpPage({
   // every event detail. The image route renders it; if it ever fails the page
   // falls back to the same wording as text (see RsvpForm).
   const cardUrl = `/api/invite-card/${token}`;
+  const texts = pickTexts(await getSiteTexts(invitee.language === "AR" ? "ar" : "en"), RSVP_TEXT_KEYS);
 
   return (
     <RsvpForm
@@ -77,6 +81,7 @@ export default async function RsvpPage({
       closed={invitee.event.status === "CLOSED"}
       preselect={preselect}
       cardUrl={cardUrl}
+      texts={texts}
       initial={{ rsvp: invitee.rsvp, partySize: invitee.partySize, note: invitee.note, respondedAt: invitee.respondedAt?.toISOString() ?? null }}
     />
   );

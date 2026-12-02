@@ -16,6 +16,8 @@ export interface EventCardProps {
   eventName: string;
   location: string;
   time: string;
+  /** Small label above the year. */
+  yearLabel?: string;
   actionLabel: string;
   onActionClick: () => void;
   className?: string;
@@ -32,6 +34,7 @@ const EventCard = React.forwardRef<HTMLDivElement, EventCardProps>(
       eventName,
       location,
       time,
+      yearLabel = "YEAR",
       actionLabel,
       onActionClick,
       className,
@@ -61,7 +64,7 @@ const EventCard = React.forwardRef<HTMLDivElement, EventCardProps>(
               <p className="mt-1 text-sm leading-6 text-slate-500">{description}</p>
             </div>
             <div className="text-right">
-              <p className="text-xs font-semibold tracking-widest text-slate-500">YEAR</p>
+              <p className="text-xs font-semibold tracking-widest text-slate-500">{yearLabel}</p>
               <p className="text-4xl font-bold text-slate-950">{year}</p>
             </div>
           </div>

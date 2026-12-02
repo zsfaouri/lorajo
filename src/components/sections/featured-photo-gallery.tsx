@@ -4,6 +4,8 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
+import { def } from "@/lib/content-schema";
+import type { PhotoGalleryTexts } from "@/lib/site-text-keys";
 import { cn } from "@/lib/utils";
 import type { CmsSection, GalleryCollectionDto } from "@/types/cms";
 
@@ -19,21 +21,23 @@ type GalleryItem = {
   filter: GalleryFilter;
 };
 
-const fallbackFilterLabels: Record<GalleryFilter, string> = {
-  all: "All",
-  "historical-photos": "Historical Pics",
-  landmarks: "Landmarks",
-  "famous-figures": "Famous Figures",
-};
+function filterLabels(texts: PhotoGalleryTexts): Record<GalleryFilter, string> {
+  return {
+    all: texts["gallery.filterAll"],
+    "historical-photos": texts["gallery.filterHistorical"],
+    landmarks: texts["gallery.filterLandmarks"],
+    "famous-figures": texts["gallery.filterFigures"],
+  };
+}
 
 function titleFromContent(section: CmsSection) {
-  return typeof section.content.title === "string" ? section.content.title : "Photo Gallery";
+  return typeof section.content.title === "string" ? section.content.title : def("gallery_masonry", "title");
 }
 
 function subtitleFromContent(section: CmsSection) {
   return typeof section.content.subtitle === "string"
     ? section.content.subtitle
-    : "Historical photos, landmarks, and public memory from Jabal Al-Luweibdeh.";
+    : def("gallery_masonry", "subtitle");
 }
 
 function toGalleryItems(collections: GalleryCollectionDto[]): GalleryItem[] {
@@ -76,14 +80,18 @@ function SmartImage({
 export function FeaturedPhotoGallery({
   section,
   collections,
+  texts,
 }: {
   section: CmsSection;
   collections: GalleryCollectionDto[];
+  /** Site texts, group "Gallery". */
+  texts: PhotoGalleryTexts;
 }) {
   const [activeFilter, setActiveFilter] = useState<GalleryFilter>("all");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const items = useMemo(() => toGalleryItems(collections), [collections]);
   const filters = useMemo<Array<{ label: string; value: GalleryFilter }>>(() => {
+    const fallbackFilterLabels = filterLabels(texts);
     const labelFor = (slug: GalleryFilter) => collections.find((collection) => collection.slug === slug)?.title ?? fallbackFilterLabels[slug];
     return [
       { label: fallbackFilterLabels.all, value: "all" },
@@ -91,11 +99,12 @@ export function FeaturedPhotoGallery({
       { label: labelFor("landmarks"), value: "landmarks" },
       { label: labelFor("famous-figures"), value: "famous-figures" },
     ];
-  }, [collections]);
+  }, [collections, texts]);
   const visibleItems = useMemo(() => (activeFilter === "all" ? items : items.filter((item) => item.filter === activeFilter)), [activeFilter, items]);
   const activeItem = activeIndex == null ? null : visibleItems[activeIndex] ?? null;
   const title = titleFromContent(section);
   const subtitle = subtitleFromContent(section);
+  const kicker = typeof section.content.kicker === "string" ? section.content.kicker : def("gallery_masonry", "kicker");
 
   useEffect(() => {
     setActiveIndex(null);
@@ -127,12 +136,12 @@ export function FeaturedPhotoGallery({
   return (
     <section className="lora-gallery">
       <div className="lora-gallery__head">
-        <p className="lora-merged-eyebrow">LORA Archive</p>
+        <p className="lora-merged-eyebrow">{kicker}</p>
         <h1>{title}</h1>
         <p>{subtitle}</p>
       </div>
 
-      <div className="lora-gallery__filters" role="tablist" aria-label="Photo gallery categories">
+      <div className="lora-gallery__filters" role="tablist" aria-label={texts["gallery.filtersAria"]}>
         {filters.map((filter) => (
           <button
             key={filter.value}
@@ -162,15 +171,15 @@ export function FeaturedPhotoGallery({
           ))}
         </div>
       ) : (
-        <div className="lora-gallery__empty">No gallery images available.</div>
+        <div className="lora-gallery__empty">{texts["gallery.empty"]}</div>
       )}
 
       {activeItem ? (
         <div className="lora-gallery-lightbox" role="dialog" aria-modal="true" aria-label={activeItem.title}>
-          <button type="button" className="lora-gallery-lightbox__close" onClick={() => setActiveIndex(null)} aria-label="Close image">
+          <button type="button" className="lora-gallery-lightbox__close" onClick={() => setActiveIndex(null)} aria-label={texts["gallery.closeImage"]}>
             <X size={22} />
           </button>
-          <button type="button" className="lora-gallery-lightbox__nav lora-gallery-lightbox__nav--prev" onClick={previous} aria-label="Previous image">
+          <button type="button" className="lora-gallery-lightbox__nav lora-gallery-lightbox__nav--prev" onClick={previous} aria-label={texts["gallery.previousImage"]}>
             <ChevronLeft size={28} />
           </button>
           <figure>
@@ -183,7 +192,7 @@ export function FeaturedPhotoGallery({
               {activeItem.text ? <p>{activeItem.text}</p> : null}
             </figcaption>
           </figure>
-          <button type="button" className="lora-gallery-lightbox__nav lora-gallery-lightbox__nav--next" onClick={next} aria-label="Next image">
+          <button type="button" className="lora-gallery-lightbox__nav lora-gallery-lightbox__nav--next" onClick={next} aria-label={texts["gallery.nextImage"]}>
             <ChevronRight size={28} />
           </button>
         </div>

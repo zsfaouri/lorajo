@@ -2,13 +2,13 @@ import { PublishState } from "@prisma/client";
 
 import { fallbackPages } from "@/lib/fallback-data";
 import { getPrisma } from "@/lib/prisma";
+import { siteTextDefault } from "@/lib/site-text";
 import type { CmsPage, LocaleCode } from "@/types/cms";
 
-export const siteName = "L.O.R.A";
+export const siteName = siteTextDefault("seo.siteName", "en");
 export const organizationName = "Luweibdeh Old Residents Association";
-export const defaultSeoTitle = "L.O.R.A | Luweibdeh Old Residents Association";
-export const defaultSeoDescription =
-  "L.O.R.A preserves Jabal Al-Luweibdeh's heritage architecture, greenery, cultural memory, and community life in Amman, Jordan.";
+export const defaultSeoTitle = siteTextDefault("seo.defaultTitle", "en");
+export const defaultSeoDescription = siteTextDefault("seo.defaultDescription", "en");
 export const defaultOgImage = "/lora/gallery/square-de-paris.jpg";
 
 type SeoPage = {

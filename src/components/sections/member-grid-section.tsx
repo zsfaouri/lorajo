@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 
+import { def } from "@/lib/content-schema";
+import type { MemberGridTexts } from "@/lib/site-text-keys";
 import type { CmsSection, MemberDto } from "@/types/cms";
 
 type Testimonial = {
@@ -29,20 +31,22 @@ function getText(content: CmsSection["content"], key: string, fallback: string) 
   return typeof value === "string" && value.trim() ? value : fallback;
 }
 
-function getTestimonials(members: MemberDto[], quote: string): Testimonial[] {
+function getTestimonials(members: MemberDto[], quote: string, defaultTitle: string): Testimonial[] {
   return members.map((member) => ({
     quote,
     name: member.name,
-    designation: member.title ?? "Founding member",
+    designation: member.title ?? defaultTitle,
     src: member.image?.src ?? `${placeholderBase}?text=${encodeURIComponent(getInitials(member.name))}`,
   }));
 }
 
 const AnimatedTestimonials = ({
   testimonials,
+  texts,
   autoplay = true,
 }: {
   testimonials: Testimonial[];
+  texts: MemberGridTexts;
   autoplay?: boolean;
 }) => {
   const [active, setActive] = useState(0);
@@ -135,7 +139,7 @@ const AnimatedTestimonials = ({
               <button
                 type="button"
                 onClick={handlePrev}
-                aria-label="Previous testimonial"
+                aria-label={texts["members.previous"]}
                 className="group flex h-10 w-10 items-center justify-center rounded-full bg-black/[0.06] transition-colors hover:bg-black/[0.1] focus:outline-none focus:ring-2 focus:ring-[var(--color-heritage-green)] focus:ring-offset-2"
               >
                 <ArrowLeft className="h-5 w-5 text-[var(--color-black)] transition-transform duration-300 group-hover:-translate-x-1" />
@@ -143,7 +147,7 @@ const AnimatedTestimonials = ({
               <button
                 type="button"
                 onClick={handleNext}
-                aria-label="Next testimonial"
+                aria-label={texts["members.next"]}
                 className="group flex h-10 w-10 items-center justify-center rounded-full bg-black/[0.06] transition-colors hover:bg-black/[0.1] focus:outline-none focus:ring-2 focus:ring-[var(--color-heritage-green)] focus:ring-offset-2"
               >
                 <ArrowRight className="h-5 w-5 text-[var(--color-black)] transition-transform duration-300 group-hover:translate-x-1" />
@@ -156,11 +160,11 @@ const AnimatedTestimonials = ({
   );
 };
 
-function AnimatedTestimonialsDemo({ testimonials }: { testimonials: Testimonial[] }) {
-  return <AnimatedTestimonials testimonials={testimonials} />;
+function AnimatedTestimonialsDemo({ testimonials, texts }: { testimonials: Testimonial[]; texts: MemberGridTexts }) {
+  return <AnimatedTestimonials testimonials={testimonials} texts={texts} />;
 }
 
-function Component({ testimonials }: { testimonials: Testimonial[] }) {
+function Component({ testimonials, texts }: { testimonials: Testimonial[]; texts: MemberGridTexts }) {
   return (
     <div className="founding-members-experience relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[var(--color-soft-white)]">
       <style>
@@ -182,19 +186,20 @@ function Component({ testimonials }: { testimonials: Testimonial[] }) {
       </style>
       <div className="animated-grid absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 opacity-10" />
       <div className="z-10">
-        <AnimatedTestimonialsDemo testimonials={testimonials} />
+        <AnimatedTestimonialsDemo testimonials={testimonials} texts={texts} />
       </div>
     </div>
   );
 }
 
-export function MemberGridSection({ section, members }: { section: CmsSection; members: MemberDto[] }) {
+export function MemberGridSection({ section, members, texts }: { section: CmsSection; members: MemberDto[]; texts: MemberGridTexts }) {
   const quote = getText(
     section.content,
     "quote",
-    "LORA's founding members bring together residents committed to preserving Luweibdeh's architecture, streets, greenery, and community life.",
+    def("member_grid", "quote"),
   );
-  const testimonials = useMemo(() => getTestimonials(members, quote), [members, quote]);
+  const defaultTitle = texts["founder.defaultTitle"];
+  const testimonials = useMemo(() => getTestimonials(members, quote, defaultTitle), [members, quote, defaultTitle]);
 
-  return <Component testimonials={testimonials} />;
+  return <Component testimonials={testimonials} texts={texts} />;
 }

@@ -3,10 +3,13 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
+import type { JoinTexts } from "@/lib/site-text-keys";
 import type { LocaleCode } from "@/types/cms";
 
 type Props = {
   locale: LocaleCode;
+  /** Site texts, group "Join us form". */
+  texts: JoinTexts;
 };
 
 type FormState = {
@@ -47,7 +50,7 @@ function updateField<K extends keyof FormState>(state: FormState, key: K, value:
   return { ...state, [key]: value };
 }
 
-export function JoinUsPage({ locale }: Props) {
+export function JoinUsPage({ locale, texts }: Props) {
   const [form, setForm] = useState<FormState>(initialState);
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [message, setMessage] = useState("");
@@ -55,11 +58,11 @@ export function JoinUsPage({ locale }: Props) {
 
   const membershipOptions = useMemo(
     () => [
-      { value: "full" as const, label: "Full Member", ar: "عضو عامل" },
-      { value: "honorary" as const, label: "Honorary Member", ar: "عضو شرف" },
-      { value: "supporting" as const, label: "Supporting Member", ar: "عضو مؤازر" },
+      { value: "full" as const, label: texts["join.option.full"], ar: texts["join.option.fullSecond"] },
+      { value: "honorary" as const, label: texts["join.option.honorary"], ar: texts["join.option.honorarySecond"] },
+      { value: "supporting" as const, label: texts["join.option.supporting"], ar: texts["join.option.supportingSecond"] },
     ],
-    [],
+    [texts],
   );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -76,93 +79,97 @@ export function JoinUsPage({ locale }: Props) {
 
     if (!response.ok) {
       setStatus("error");
-      setMessage(result.error ?? "Submission failed.");
+      // The two fixed server messages are editable site texts; field validation details from the
+      // server (for example an invalid email) are shown as sent.
+      if (response.status === 429) setMessage(texts["join.errorRateLimit"]);
+      else if (response.status === 503) setMessage(texts["join.errorUnavailable"]);
+      else setMessage(result.error ?? texts["join.error"]);
       return;
     }
 
     setStatus("sent");
-    setMessage("Application received.");
+    setMessage(texts["join.success"]);
     setForm(initialState);
   }
 
   return (
     <main className="lora-join" dir={isArabic ? "rtl" : "ltr"}>
       <section className="lora-join__hero">
-        <p className="lora-merged-eyebrow">Join Us</p>
-        <h1>Membership Application Form</h1>
-        <p>طلب إنتساب</p>
+        <p className="lora-merged-eyebrow">{texts["join.eyebrow"]}</p>
+        <h1>{texts["join.title"]}</h1>
+        <p>{texts["join.subtitle"]}</p>
       </section>
 
       <form className="lora-join__form" onSubmit={submit}>
         <section className="lora-join__panel">
           <div className="lora-join__section-head">
-            <span>01</span>
+            <span>{texts["join.s1.number"]}</span>
             <div>
-              <h2>Applicant details</h2>
-              <p>بيانات طالب الإنتساب</p>
+              <h2>{texts["join.s1.title"]}</h2>
+              <p>{texts["join.s1.subtitle"]}</p>
             </div>
           </div>
 
           <div className="lora-join__grid">
             <label>
-              <span>Name / الاسم</span>
+              <span>{texts["join.field.name"]}</span>
               <input required value={form.name} onChange={(event) => setForm(updateField(form, "name", event.target.value))} />
             </label>
             <label>
-              <span>Date of Birth Year / سنة الميلاد</span>
-              <input required inputMode="numeric" pattern="\d{4}" maxLength={4} placeholder="YYYY" value={form.birthYear} onChange={(event) => setForm(updateField(form, "birthYear", event.target.value.replace(/\D/g, "").slice(0, 4)))} />
+              <span>{texts["join.field.birthYear"]}</span>
+              <input required inputMode="numeric" pattern="\d{4}" maxLength={4} placeholder={texts["join.yearPlaceholder"]} value={form.birthYear} onChange={(event) => setForm(updateField(form, "birthYear", event.target.value.replace(/\D/g, "").slice(0, 4)))} />
             </label>
             <label className="lora-join__wide">
-              <span>Postal Address / العنوان البريدي</span>
+              <span>{texts["join.field.postalAddress"]}</span>
               <input required value={form.postalAddress} onChange={(event) => setForm(updateField(form, "postalAddress", event.target.value))} />
             </label>
             <label>
-              <span>Mobile / الخلوي</span>
+              <span>{texts["join.field.mobile"]}</span>
               <input required type="tel" value={form.mobile} onChange={(event) => setForm(updateField(form, "mobile", event.target.value))} />
             </label>
             <label>
-              <span>Email / البريد الإلكتروني</span>
+              <span>{texts["join.field.email"]}</span>
               <input required type="email" value={form.email} onChange={(event) => setForm(updateField(form, "email", event.target.value))} />
             </label>
             <label>
-              <span>Website / الموقع الإلكتروني</span>
+              <span>{texts["join.field.website"]}</span>
               <input value={form.website} onChange={(event) => setForm(updateField(form, "website", event.target.value))} />
             </label>
             <label>
-              <span>Profession / المهنة</span>
+              <span>{texts["join.field.profession"]}</span>
               <input value={form.profession} onChange={(event) => setForm(updateField(form, "profession", event.target.value))} />
             </label>
             <label className="lora-join__wide">
-              <span>Hobbies / النشاطات والهوايات</span>
+              <span>{texts["join.field.hobbies"]}</span>
               <textarea value={form.hobbies} onChange={(event) => setForm(updateField(form, "hobbies", event.target.value))} />
             </label>
             <label className="lora-join__wide">
-              <span>Relation to Jabal Luweibdeh / ماهي علاقتك بجبل اللويبدة</span>
+              <span>{texts["join.field.relation"]}</span>
               <textarea required value={form.relationToJabalLuweibdeh} onChange={(event) => setForm(updateField(form, "relationToJabalLuweibdeh", event.target.value))} />
             </label>
             <label>
-              <span>Application Year / سنة تقديم الطلب</span>
-              <input required inputMode="numeric" pattern="\d{4}" maxLength={4} placeholder="YYYY" value={form.applicationYear} onChange={(event) => setForm(updateField(form, "applicationYear", event.target.value.replace(/\D/g, "").slice(0, 4)))} />
+              <span>{texts["join.field.applicationYear"]}</span>
+              <input required inputMode="numeric" pattern="\d{4}" maxLength={4} placeholder={texts["join.yearPlaceholder"]} value={form.applicationYear} onChange={(event) => setForm(updateField(form, "applicationYear", event.target.value.replace(/\D/g, "").slice(0, 4)))} />
             </label>
           </div>
         </section>
 
         <section className="lora-join__panel">
           <div className="lora-join__section-head">
-            <span>02</span>
+            <span>{texts["join.s2.number"]}</span>
             <div>
-              <h2>Recommendations</h2>
-              <p>تزكية عضوين من مجلس الإدارة</p>
+              <h2>{texts["join.s2.title"]}</h2>
+              <p>{texts["join.s2.subtitle"]}</p>
             </div>
           </div>
 
           <div className="lora-join__grid">
             <label>
-              <span>Recommendation 1 Name / الاسم</span>
+              <span>{texts["join.field.recommendationOne"]}</span>
               <input value={form.recommendationOneName} onChange={(event) => setForm(updateField(form, "recommendationOneName", event.target.value))} />
             </label>
             <label>
-              <span>Recommendation 2 Name / الاسم</span>
+              <span>{texts["join.field.recommendationTwo"]}</span>
               <input value={form.recommendationTwoName} onChange={(event) => setForm(updateField(form, "recommendationTwoName", event.target.value))} />
             </label>
           </div>
@@ -170,10 +177,10 @@ export function JoinUsPage({ locale }: Props) {
 
         <section className="lora-join__panel">
           <div className="lora-join__section-head">
-            <span>03</span>
+            <span>{texts["join.s3.number"]}</span>
             <div>
-              <h2>Membership type</h2>
-              <p>نوع العضوية</p>
+              <h2>{texts["join.s3.title"]}</h2>
+              <p>{texts["join.s3.subtitle"]}</p>
             </div>
           </div>
 
@@ -189,7 +196,7 @@ export function JoinUsPage({ locale }: Props) {
         </section>
 
         <div className="lora-join__submit">
-          <button type="submit" disabled={status === "sending"}>{status === "sending" ? "Sending..." : "Submit application"}</button>
+          <button type="submit" disabled={status === "sending"}>{status === "sending" ? texts["join.sending"] : texts["join.submit"]}</button>
           {message ? <p className={status === "error" ? "is-error" : ""}>{message}</p> : null}
         </div>
       </form>

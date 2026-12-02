@@ -12,6 +12,8 @@ import {
 } from "@/lib/fallback-data";
 import { getDriveGalleryCollections, getDriveNeighborhoodArchiveItems } from "@/lib/drive-gallery";
 import { getPrisma } from "@/lib/prisma";
+import type { SiteTexts } from "@/lib/site-text";
+import { getSiteTexts } from "@/lib/site-text-server";
 import { isRecord } from "@/lib/utils";
 import type {
   CmsPage,
@@ -93,20 +95,14 @@ function localizedMemberBio(value: unknown, locale: LocaleCode) {
   return typeof text === "string" && text.trim() ? text : null;
 }
 
-function mergedPublicNavigation(locale: LocaleCode, items: NavigationItemDto[]) {
-  const expected = locale === "ar"
-    ? [
-        { slug: "who-we-are", label: "من نحن" },
-        { slug: "photo-gallery", label: "معرض الصور" },
-        { slug: "neighborhood-archive", label: "أرشيف الحي" },
-        { slug: "join-us", label: "انضم إلينا" },
-      ]
-    : [
-        { slug: "who-we-are", label: "WHO WE ARE" },
-        { slug: "photo-gallery", label: "PHOTO GALLERY" },
-        { slug: "neighborhood-archive", label: "NEIGHBORHOOD ARCHIVE" },
-        { slug: "join-us", label: "JOIN US" },
-      ];
+function mergedPublicNavigation(locale: LocaleCode, items: NavigationItemDto[], texts: SiteTexts) {
+  // Labels used when Navigation has no item for a page (Site texts, group "Navigation defaults").
+  const expected = [
+    { slug: "who-we-are", label: texts["nav.whoWeAre"] },
+    { slug: "photo-gallery", label: texts["nav.photoGallery"] },
+    { slug: "neighborhood-archive", label: texts["nav.neighborhoodArchive"] },
+    { slug: "join-us", label: texts["nav.joinUs"] },
+  ];
 
   return expected
     .map((target, index) => {
@@ -140,7 +136,8 @@ export async function getActiveTheme(): Promise<ThemeTokens> {
 export async function getNavigation(locale: LocaleCode): Promise<NavigationItemDto[]> {
   noStore();
   const prisma = getPrisma();
-  if (!prisma) return mergedPublicNavigation(locale, fallbackNavigation[locale]);
+  const texts = await getSiteTexts(locale);
+  if (!prisma) return mergedPublicNavigation(locale, fallbackNavigation[locale], texts);
 
   try {
     const items = await prisma.navigationItem.findMany({
@@ -154,9 +151,9 @@ export async function getNavigation(locale: LocaleCode): Promise<NavigationItemD
       path: item.path,
       sortOrder: item.sortOrder,
       isVisible: item.isVisible,
-    })));
+    })), texts);
   } catch {
-    return mergedPublicNavigation(locale, fallbackNavigation[locale]);
+    return mergedPublicNavigation(locale, fallbackNavigation[locale], texts);
   }
 }
 
@@ -358,6 +355,7 @@ export async function getNeighborhoodArchiveItems(locale: LocaleCode): Promise<N
   // default 4s budget and silently served stale fallback content. Give it
   // room to finish so new Drive uploads actually reach the public page.
   const driveFallback = () => withPublicTimeout(getDriveNeighborhoodArchiveItems().catch(() => []), [], 15000);
+  const texts = await getSiteTexts(locale);
   if (!prisma) {
     const driveItems = await driveFallback();
     return driveItems.length > 0 ? driveItems : fallbackNeighborhoodArchive;
@@ -380,7 +378,7 @@ export async function getNeighborhoodArchiveItems(locale: LocaleCode): Promise<N
         const thumbnail = typeof metadata.thumbnailUrl === "string" ? metadata.thumbnailUrl : item.mediaAsset.publicId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(item.mediaAsset.publicId)}&sz=w2000` : null;
         return {
           id: item.id,
-          name: item.alt || item.mediaAsset.alt || "Archive item",
+          name: item.alt || item.mediaAsset.alt || texts["archive.itemFallbackName"],
           text: item.caption ?? item.mediaAsset.caption ?? null,
           mediaType: item.mediaAsset.type === MediaType.VIDEO ? "VIDEO" : "IMAGE",
           src: item.mediaAsset.url,
