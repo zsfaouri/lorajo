@@ -16,6 +16,7 @@ const sidebarItems = [
   { label: "Events", href: "/admin/events", icon: "☷" },
   { label: "Articles", href: "/admin/articles", icon: "⬚" },
   { label: "Messages", href: "/admin/messages", icon: "✉" },
+  { label: "Invitations", href: "/admin/invitations", icon: "❖" },
   { label: "Subscribers", href: "/admin/subscribers", icon: "🔔" },
   { label: "Volunteers", href: "/admin/volunteers", icon: "❤" },
   { label: "Settings", href: "/admin/settings", icon: "⚙" },

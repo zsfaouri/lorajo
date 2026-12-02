@@ -7,6 +7,7 @@
     "build": "prisma generate && next build && tsx scripts/copy-standalone-assets.ts",
     "start": "node .next/standalone/server.js",
     "lint": "eslint",
+    "test": "vitest run",
     "pg:start": "\"C:\\Program Files\\PostgreSQL\\17\\bin\\pg_ctl.exe\" -D .postgres-data -l .postgres.log start",
     "pg:stop": "\"C:\\Program Files\\PostgreSQL\\17\\bin\\pg_ctl.exe\" -D .postgres-data stop -m fast",
     "prisma:generate": "prisma generate",
@@ -65,7 +66,8 @@
     "prisma": "^6.19.0",
     "tailwindcss": "^4",
     "tsx": "^4.20.6",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3"
   },
   "pnpm": {
     "overrides": {

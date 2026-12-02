@@ -1,0 +1,98 @@
+"use client";
+
+import { use, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+
+import { EventHeader } from "../_components/event-header";
+import { ImportPanel } from "../_components/import-panel";
+import { InviteeTable } from "../_components/invitee-table";
+import { TemplatePanel } from "../_components/template-panel";
+import { Toast, api, type InviteEventRow, type InviteeRow, type TemplateRow } from "../_components/shared";
+
+function StatCard({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="bg-white rounded-lg shadow p-4">
+      <div className="text-xs uppercase tracking-wide text-gray-500">{label}</div>
+      <div className="text-2xl font-bold text-gray-900 mt-1">{value}</div>
+    </div>
+  );
+}
+
+export default function InvitationEventPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [event, setEvent] = useState<InviteEventRow | null>(null);
+  const [invitees, setInvitees] = useState<InviteeRow[]>([]);
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [ev, inv, tpl] = await Promise.all([
+        api<InviteEventRow>(`/api/admin/invitations/events/${id}`),
+        api<InviteeRow[]>(`/api/admin/invitations/events/${id}/invitees`),
+        api<TemplateRow[]>("/api/admin/invitations/templates"),
+      ]);
+      setEvent(ev);
+      setInvitees(inv);
+      setTemplates(tpl);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function deleteEvent() {
+    if (!event) return;
+    if (!confirm(`Delete "${event.title}" and all of its guests? This cannot be undone.`)) return;
+    try {
+      await api(`/api/admin/invitations/events/${id}`, { method: "DELETE" });
+      window.location.href = "/admin/invitations";
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Failed to delete event");
+    }
+  }
+
+  if (loading) return <div className="text-center py-12 text-gray-500">Loading...</div>;
+  if (failed || !event) {
+    return (
+      <div className="text-center py-12 text-gray-600">
+        Event not found. <Link href="/admin/invitations" className="text-blue-600 hover:underline">Back to invitations</Link>
+      </div>
+    );
+  }
+
+  const s = event.stats;
+  return (
+    <div className="space-y-6">
+      <Link href="/admin/invitations" className="text-sm text-blue-600 hover:underline">Back to invitations</Link>
+      <EventHeader key={`${event.id}-${event.title}-${event.status}-${event.startsAt}`} event={event} onChange={load} notify={setToast} />
+
+      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+        <StatCard label="Invited" value={s.invited} />
+        <StatCard label="Sent" value={s.sent} />
+        <StatCard label="Attending" value={s.yes} />
+        <StatCard label="Not attending" value={s.no} />
+        <StatCard label="Pending" value={s.pending} />
+        <StatCard label="Guests attending" value={s.guestsAttending} />
+      </div>
+
+      <InviteeTable event={event} invitees={invitees} templates={templates} onChange={load} notify={setToast} />
+      <ImportPanel eventId={id} onDone={load} notify={setToast} />
+      <TemplatePanel event={event} templates={templates} onChange={load} notify={setToast} />
+
+      <div className="pt-2">
+        <button onClick={deleteEvent} className="px-4 py-2 rounded text-sm font-medium bg-red-600 text-white hover:bg-red-700">Delete event</button>
+      </div>
+
+      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+    </div>
+  );
+}

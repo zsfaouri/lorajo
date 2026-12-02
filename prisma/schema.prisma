@@ -31,6 +31,24 @@ enum MediaType {
   AUDIO
 }
 
+enum InviteStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+enum RsvpStatus {
+  PENDING
+  YES
+  NO
+}
+
+enum InviteChannel {
+  WHATSAPP
+  EMAIL
+  MANUAL
+}
+
 model AdminUser {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -339,4 +357,56 @@ model AuditLog {
   after     Json?
   metadata  Json?
   createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Invitations and RSVP (admin: /admin/invitations, public: /rsvp/[token]).
+// Raw SQL equivalent lives in invitations.sql. Language reuses the Locale enum.
+// ---------------------------------------------------------------------------
+
+model InviteEvent {
+  id            String        @id @default(cuid())
+  title         String
+  titleAr       String        @default("")
+  startsAt      DateTime?
+  location      String        @default("")
+  locationAr    String        @default("")
+  description   String        @default("")
+  descriptionAr String        @default("")
+  status        InviteStatus  @default(DRAFT)
+  invitees      Invitee[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model Invitee {
+  id          String         @id @default(cuid())
+  eventId     String
+  event       InviteEvent    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  name        String
+  phone       String?
+  email       String?
+  language    Locale         @default(EN)
+  token       String         @unique
+  rsvp        RsvpStatus     @default(PENDING)
+  partySize   Int            @default(1)
+  note        String         @default("")
+  respondedAt DateTime?
+  sentAt      DateTime?
+  sentVia     InviteChannel?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([eventId, phone])
+  @@index([eventId])
+  @@index([eventId, rsvp])
+}
+
+model InviteTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  language  Locale   @default(EN)
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

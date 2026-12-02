@@ -5,6 +5,20 @@ import { requirePrisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import { tokenVersionFor } from "@/lib/session";
 
+/**
+ * Throw from a handler to return a specific status and a client-safe message.
+ * The message is sent to the client as-is, so never put internals in it.
+ */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export type ApiContext = {
   prisma: PrismaClient;
   email: string;
@@ -40,8 +54,13 @@ export async function withAdmin<T>(
     }
 
     const result = await handler({ prisma, email: session.email });
+    // Handlers may return a ready-made Response (for example a CSV download).
+    if (result instanceof Response) return result as unknown as NextResponse;
     return NextResponse.json(result);
   } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     const message = err instanceof Error ? err.message : "Internal error";
     console.error("Admin API error:", err);
     return NextResponse.json({ error: message }, { status: 500 });
