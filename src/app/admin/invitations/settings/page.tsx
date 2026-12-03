@@ -52,12 +52,12 @@ const PROVIDER_INFO: { id: Provider; title: string; text: string; badge?: string
   {
     id: "personal",
     title: "Personal WhatsApp by QR code",
-    text: "Links a normal WhatsApp account (like WhatsApp Web) through the small bridge service in the repository's bridge folder. Scan the QR code with the sender phone.",
-    warn: "Honest note: this needs the bridge service running on a server you keep online, and bulk sending from a personal number can get the number banned by WhatsApp. Use it for small lists and tests; use the official API for real invitation lists.",
+    text: "Links a normal WhatsApp account, like WhatsApp Web. You scan a QR code once with the sender phone and the invitations go out from that number.",
+    warn: "It needs a small always-on server (the bridge), set up once with the button below. Bulk sending from a personal number can get the number banned by WhatsApp, so keep lists small or use the official API.",
     steps: [
-      "Start the bridge service (see bridge/README.md in the repository) and note its URL and BRIDGE_TOKEN.",
-      "Enter the Bridge URL and the token below, save.",
-      "Press Start QR session, then on the sender phone open WhatsApp, Linked devices, Link a device, and scan the code shown here.",
+      "Press Deploy the bridge on Render below and sign in to Render. Press Apply. Render builds a small server for you (about 7 US dollars a month) and takes a few minutes.",
+      "In Render open the service lora-whatsapp-bridge. Copy its address (https://...onrender.com) into Bridge URL below. Open Environment and copy BRIDGE_TOKEN into Bridge token and INBOUND_SECRET into Inbound secret. Save.",
+      "Press Start QR session. On the sender phone open WhatsApp, Linked devices, Link a device, and scan the code shown in the status card.",
       "Press Test connection: the status card turns green with the linked number.",
     ],
   },
@@ -292,7 +292,7 @@ export default function WhatsAppSettingsPage() {
                 </ol>
               )}
               {form.provider === p.id && p.id === "personal" && (
-                <p className="ml-7 mt-2 text-xs text-gray-600">Bridge setup guide: <code className="bg-white px-1 rounded border border-gray-200">bridge/README.md</code> in the repository.</p>
+                <p className="ml-7 mt-3"><a href="https://dashboard.render.com/blueprint/new?repo=https://github.com/zsfaouri/lorajo" target="_blank" rel="noopener noreferrer" className="inline-block px-4 py-2 rounded text-sm font-medium bg-blue-600 text-white hover:bg-blue-700">Deploy the bridge on Render</a></p>
               )}
             </div>
           ))}

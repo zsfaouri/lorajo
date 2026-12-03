@@ -1,0 +1,33 @@
+# One-click deploy of the LORA WhatsApp bridge on Render (QR code sending).
+# Open: https://dashboard.render.com/blueprint/new?repo=https://github.com/zsfaouri/lorajo
+# Render builds bridge/Dockerfile, keeps the WhatsApp session on a small disk and
+# generates BRIDGE_TOKEN and INBOUND_SECRET. Copy those two values and the service
+# address into Admin, Invitations, Connect WhatsApp.
+services:
+  - type: web
+    name: lora-whatsapp-bridge
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./bridge/Dockerfile
+    dockerContext: ./bridge
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    envVars:
+      - key: PORT
+        value: 4200
+      - key: APP_BASE_URL
+        value: https://lorajo.org
+      - key: WHATSAPP_SESSION_PATH
+        value: /data/wwebjs_auth
+      - key: BRIDGE_AUTO_START
+        value: "true"
+      - key: BRIDGE_RECONNECT_MS
+        value: 15000
+      - key: BRIDGE_TOKEN
+        generateValue: true
+      - key: INBOUND_SECRET
+        generateValue: true
+    disk:
+      name: whatsapp-session
+      mountPath: /data
+      sizeGB: 1
