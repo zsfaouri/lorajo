@@ -14,3 +14,5 @@ founding members
 *.log
 *.tsbuildinfo
 صور موقع اللويبدة-20250222T110311Z-001
+
+!public/downloads/*.zip
