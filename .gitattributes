@@ -1,0 +1,4 @@
+# The PC sender sources are stored with LF. The zip builder (pnpm pc-sender:zip)
+# writes Windows line endings into the download for the .bat, .ps1 and .txt files.
+pc-sender/** text eol=lf
+public/downloads/*.zip binary

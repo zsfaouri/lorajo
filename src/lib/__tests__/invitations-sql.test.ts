@@ -15,6 +15,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const FULL_SQL = readFileSync(`${root}invitations.sql`, "utf8");
 const LISTS_SQL = readFileSync(`${root}invitations-rsvp-lists.sql`, "utf8");
 const REDESIGN_SQL = readFileSync(`${root}invitations-redesign.sql`, "utf8");
+const PC_SQL = readFileSync(`${root}pc-sender.sql`, "utf8");
 
 const OLD_EN = "Dear {{name}},\n\nPlease let us know whether you can join us:\n{{rsvp_link}}\n\nL.O.R.A";
 const OLD_AR = "عزيزي/عزيزتي {{name}}،\n\nنرجو تأكيد حضوركم أو الاعتذار عبر الرابط التالي:\n{{rsvp_link}}";
@@ -206,4 +207,136 @@ describe("invitations-redesign.sql (Part 5 standalone)", () => {
     await db2.close();
     await db.close();
   }, 30_000);
+});
+
+describe("pc-sender.sql (the PC sender: queue states, lease columns, agent columns, provider 'pc')", () => {
+  // The schema as it is in production before this change: invitations.sql up to and including Part 5.
+  const part6At = FULL_SQL.indexOf("-- Part 6: the PC sender");
+  const CURRENT_SQL = FULL_SQL.slice(0, FULL_SQL.lastIndexOf("-- ====", part6At));
+  const noComments = (sql: string) => sql.replace(/--[^\n]*/g, "");
+
+  const enumValues = async (db: PGlite) =>
+    (await db.query<{ v: string }>(`SELECT e.enumlabel AS v FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'InviteMessageStatus' ORDER BY e.enumsortorder`)).rows.map((r) => r.v);
+  const columns = async (db: PGlite, table: string) =>
+    Object.fromEntries(
+      (await db.query<{ column_name: string; data_type: string; is_nullable: string; column_default: string | null }>(`SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = $1`, [table])).rows.map((r) => [r.column_name, r]),
+    );
+  const providerCheck = async (db: PGlite) =>
+    (await db.query<{ def: string }>(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'InviteSettings_provider_check'`)).rows.map((r) => r.def);
+
+  it("the split test fixture really is the schema before the PC sender", () => {
+    expect(part6At).toBeGreaterThan(0);
+    expect(CURRENT_SQL).toContain("-- Part 5");
+    expect(CURRENT_SQL).not.toContain("QUEUED");
+    expect(CURRENT_SQL).not.toContain("agentKeyHash");
+  });
+
+  it("ALTER TYPE comes first, outside BEGIN / COMMIT, and the script never uses the new values", () => {
+    const sql = noComments(PC_SQL);
+    const statements = sql.split(";").map((s) => s.trim()).filter(Boolean);
+    expect(statements[0]).toBe(`ALTER TYPE "InviteMessageStatus" ADD VALUE IF NOT EXISTS 'QUEUED'`);
+    expect(statements[1]).toBe(`ALTER TYPE "InviteMessageStatus" ADD VALUE IF NOT EXISTS 'SENDING'`);
+    expect(statements[2]).toBe("BEGIN");
+    expect(statements[statements.length - 1]).toBe("COMMIT");
+    expect(sql.match(/\bBEGIN\b/g)).toHaveLength(1);
+    // After the two ALTER TYPE statements the new values do not appear again.
+    const rest = statements.slice(2).join(";");
+    expect(rest).not.toMatch(/QUEUED|SENDING/);
+    expect(rest).not.toMatch(/\bALTER TYPE\b/);
+    // Additive only: nothing is deleted, no data is rewritten. The single DROP is the provider check that is re-added.
+    expect(sql).not.toMatch(/\b(DELETE|TRUNCATE|UPDATE|INSERT|DROP TABLE|DROP COLUMN|DROP TYPE)\b/i);
+    expect(sql.match(/\bDROP\b/gi)).toHaveLength(1);
+    expect(sql).toMatch(/DROP CONSTRAINT IF EXISTS "InviteSettings_provider_check"/);
+    expect(PC_SQL).not.toContain(String.fromCharCode(0x2014));
+    // Part 6 of invitations.sql is the same statements.
+    expect(noComments(FULL_SQL.slice(part6At)).replace(/\s+/g, " ").trim()).toBe(sql.replace(/\s+/g, " ").trim());
+  });
+
+  it("upgrades the current schema, keeps the data, and a second run changes nothing", async () => {
+    const db = await freshDb();
+    await db.exec(CURRENT_SQL);
+    expect(await enumValues(db)).toEqual(["READY", "SENT", "FAILED"]);
+    expect(await providerCheck(db)).toHaveLength(1);
+    // Data that exists in production: settings on the old bridge provider, one sent message.
+    await db.exec(`
+      INSERT INTO "InviteSettings" ("id", "provider", "bridgeUrl") VALUES ('main', 'personal', 'https://bridge.example.org');
+      INSERT INTO "InviteEvent" ("id", "title", "status", "updatedAt") VALUES ('event_1', 'Event', 'OPEN', CURRENT_TIMESTAMP);
+      INSERT INTO "Invitee" ("id", "eventId", "name", "phone", "token", "updatedAt") VALUES ('inv_1', 'event_1', 'Guest', '962791234567', 'token_1', CURRENT_TIMESTAMP);
+      INSERT INTO "InviteMessage" ("id", "eventId", "inviteeId", "body", "status") VALUES ('msg_1', 'event_1', 'inv_1', 'Hello', 'SENT');`);
+
+    await db.exec(PC_SQL);
+    const snapshot = async () => ({
+      enums: await enumValues(db),
+      message: await columns(db, "InviteMessage"),
+      settings: await columns(db, "InviteSettings"),
+      check: await providerCheck(db),
+      rows: (await db.query(`SELECT s."provider", s."bridgeUrl", s."agentKeyHash", s."agentState", s."agentSeenAt", m."status"::text AS status, m."queuedAt", m."leaseUntil" FROM "InviteSettings" s, "InviteMessage" m`)).rows,
+      index: (await db.query(`SELECT indexdef FROM pg_indexes WHERE indexname = 'InviteMessage_status_queuedAt_idx'`)).rows,
+    });
+    const first = await snapshot();
+
+    expect(first.enums).toEqual(["READY", "SENT", "FAILED", "QUEUED", "SENDING"]);
+    expect(first.message.queuedAt).toMatchObject({ data_type: "timestamp without time zone", is_nullable: "YES" });
+    expect(first.message.leaseUntil).toMatchObject({ data_type: "timestamp without time zone", is_nullable: "YES" });
+    for (const col of ["agentKeyHash", "agentState", "agentPhone", "agentName", "agentVersion"]) {
+      expect(first.settings[col], col).toMatchObject({ data_type: "text", is_nullable: "NO" });
+      expect(first.settings[col].column_default, col).toBe("''::text");
+    }
+    expect(first.settings.agentSeenAt).toMatchObject({ data_type: "timestamp without time zone", is_nullable: "YES" });
+    expect(first.check).toHaveLength(1);
+    expect(first.check[0]).toContain("'pc'");
+    for (const p of ["manual", "meta", "personal", "openwa"]) expect(first.check[0]).toContain(`'${p}'`);
+    expect(first.index).toHaveLength(1);
+    // Existing data is untouched; the new columns are empty.
+    expect(first.rows).toEqual([{ provider: "personal", bridgeUrl: "https://bridge.example.org", agentKeyHash: "", agentState: "", agentSeenAt: null, status: "SENT", queuedAt: null, leaseUntil: null }]);
+
+    await db.exec(PC_SQL);
+    expect(await snapshot()).toEqual(first);
+
+    // After the script (a later statement, as the application does it) the new values and the new provider work.
+    await db.exec(`UPDATE "InviteSettings" SET "provider" = 'pc'; UPDATE "InviteMessage" SET "status" = 'QUEUED', "queuedAt" = CURRENT_TIMESTAMP; UPDATE "InviteMessage" SET "status" = 'SENDING', "leaseUntil" = CURRENT_TIMESTAMP;`);
+    await expect(db.exec(`UPDATE "InviteSettings" SET "provider" = 'telegram'`)).rejects.toThrow(/InviteSettings_provider_check/);
+    await expect(db.exec(`UPDATE "InviteSettings" SET "provider" = 'personal'`)).resolves.toBeDefined();
+    await db.close();
+  });
+
+  it("is safe when a runner wraps the whole script in one transaction", async () => {
+    const db = await freshDb();
+    await db.exec(CURRENT_SQL);
+    // The inner BEGIN only warns inside an open transaction; the script's COMMIT then ends it.
+    await db.exec(`BEGIN;\n${PC_SQL}`);
+    await db.exec(`BEGIN;\n${PC_SQL}`);
+    expect(await enumValues(db)).toEqual(["READY", "SENT", "FAILED", "QUEUED", "SENDING"]);
+    expect((await providerCheck(db))[0]).toContain("'pc'");
+    await db.exec(`INSERT INTO "InviteSettings" ("id", "provider") VALUES ('main', 'pc')`);
+    await db.close();
+  });
+
+  it("the full invitations.sql (with Part 6) runs twice on an empty database and ends in the same schema", async () => {
+    const fresh = await freshDb();
+    await fresh.exec(FULL_SQL);
+    await fresh.exec(FULL_SQL);
+    const upgraded = await freshDb();
+    await upgraded.exec(CURRENT_SQL);
+    await upgraded.exec(PC_SQL);
+    for (const db of [fresh, upgraded]) {
+      expect(await enumValues(db)).toEqual(["READY", "SENT", "FAILED", "QUEUED", "SENDING"]);
+      expect((await providerCheck(db))[0]).toContain("'pc'");
+    }
+    expect(Object.keys(await columns(fresh, "InviteSettings")).sort()).toEqual(Object.keys(await columns(upgraded, "InviteSettings")).sort());
+    expect(Object.keys(await columns(fresh, "InviteMessage")).sort()).toEqual(Object.keys(await columns(upgraded, "InviteMessage")).sort());
+    await fresh.close();
+    await upgraded.close();
+  });
+
+  it("the Prisma schema has every column and value the SQL adds", () => {
+    const schema = readFileSync(`${root}prisma/schema.prisma`, "utf8");
+    const model = (name: string) => schema.slice(schema.indexOf(`model ${name} {`), schema.indexOf("\n}", schema.indexOf(`model ${name} {`)));
+    for (const col of ["queuedAt", "leaseUntil"]) expect(model("InviteMessage")).toMatch(new RegExp(`\\b${col}\\s+DateTime\\?`));
+    expect(model("InviteMessage")).toContain("@@index([status, queuedAt])");
+    for (const col of ["agentKeyHash", "agentState", "agentPhone", "agentName", "agentVersion"]) expect(model("InviteSettings")).toMatch(new RegExp(`\\b${col}\\s+String\\s+@default\\(""\\)`));
+    expect(model("InviteSettings")).toMatch(/\bagentSeenAt\s+DateTime\?/);
+    const statusEnum = schema.slice(schema.indexOf("enum InviteMessageStatus {"), schema.indexOf("}", schema.indexOf("enum InviteMessageStatus {")));
+    expect(statusEnum.replace(/\/\/\/[^\n]*/g, "").match(/\b[A-Z]+\b/g)).toEqual(["READY", "SENT", "FAILED", "QUEUED", "SENDING"]);
+  });
 });

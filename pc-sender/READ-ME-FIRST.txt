@@ -1,0 +1,80 @@
+LORA WhatsApp sender
+====================
+
+What it is
+----------
+A small app for your own PC. It sends the LORA invitations from your normal
+WhatsApp, the same way WhatsApp Web does. You scan a QR code once.
+
+It asks the LORA website every few seconds whether invitations are waiting,
+sends them, and tells the website the result. Nothing connects to your PC, so
+there is no server, no address and nothing to open in the router.
+
+
+First time (about 5 minutes)
+----------------------------
+1. Unzip this folder anywhere, for example on the Desktop.
+
+2. In the LORA admin open Invitations, Connect WhatsApp, choose
+   "WhatsApp from this PC" and press "Create PC key". Press Copy.
+
+3. Double-click "Start LORA WhatsApp.bat".
+   If Windows shows "Windows protected your PC", press "More info" and then
+   "Run anyway".
+   When the window asks for the PC key, right-click in the window to paste it
+   and press Enter. It asks only the first time.
+
+4. A page opens in your browser with a QR code.
+   On the phone: WhatsApp, Linked devices, Link a device, and scan the code.
+
+5. The page says "Connected as +962...". In the LORA admin the status says
+   "PC sender online". Now open an event, tick the guests and press
+   "Queue ... selected for the PC sender".
+
+
+Every other time
+----------------
+Double-click "Start LORA WhatsApp.bat" and leave the window open.
+To stop, close the window.
+
+
+Good to know
+------------
+- The PC must stay on, with this window open, while invitations are sent.
+- Messages go out one every 3 to 5 seconds. Sending many messages from a
+  personal number can get the number banned by WhatsApp. Keep batches small.
+- The sender needs Node.js (free). If it is missing, the window tells you:
+  install the LTS version from https://nodejs.org and start again.
+- It uses the Google Chrome or Microsoft Edge that is already on the PC.
+- The page http://127.0.0.1:4310 shows what is happening. It can only be
+  opened on this PC. The button "Disconnect this WhatsApp" unlinks the phone.
+- Short private text messages you receive (up to 200 characters) are passed to
+  the LORA website so that a guest who answers "yes" or "no" is recorded.
+  The website keeps only the answer of invited guests. Group messages, status
+  updates, pictures and long messages are never passed on.
+
+
+Another PC
+----------
+Copy this folder (or download it again) to the other PC and paste the same PC
+key there. Run it on one PC at a time: WhatsApp links each PC separately, so
+the other PC shows its own QR code the first time.
+
+
+If something goes wrong
+-----------------------
+- "The PC key is wrong or was replaced": delete the file lora-key.txt in this
+  folder, create a new key in the LORA admin, and start again.
+- The QR code does not appear or WhatsApp does not connect: close the window,
+  delete the folder "session" inside this folder, and start again.
+- "The sender is already running": another window of it is open. Use that one.
+
+
+Files in this folder
+--------------------
+Start LORA WhatsApp.bat   double-click this
+start.ps1                 the start script
+sender.mjs                the sender
+package.json              the list of parts it downloads on the first start
+lora-key.txt              your PC key (created on the first start, keep it private)
+session                   the WhatsApp link of this PC (created on the first start)

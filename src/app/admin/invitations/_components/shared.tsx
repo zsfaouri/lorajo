@@ -44,8 +44,9 @@ export type InviteeRow = {
   message: MessageRow | null;
 };
 
-export type MessageStatus = "READY" | "SENT" | "FAILED";
-export type MessageRow = { id: string; status: MessageStatus; provider: string; error: string; attempts: number; sentAt: string | null; recipientSnapshotAt: string | null };
+/** QUEUED and SENDING only exist with the PC sender: waiting for the PC, and picked up by the PC. */
+export type MessageStatus = "READY" | "SENT" | "FAILED" | "QUEUED" | "SENDING";
+export type MessageRow = { id: string; status: MessageStatus; provider: string; error: string; attempts: number; sentAt: string | null; recipientSnapshotAt: string | null; queuedAt?: string | null };
 
 export type TemplateRow = {
   id: string;
@@ -63,7 +64,20 @@ export type TemplateRow = {
   cardConfig: string;
 };
 
-export type Provider = "manual" | "meta" | "personal" | "openwa";
+export type Provider = "manual" | "meta" | "personal" | "openwa" | "pc";
+
+/** Live state of the PC sender, from its heartbeats. online = seen in the last 30 seconds. */
+export type PcAgent = { online: boolean; state: string; phone: string; name: string; version: string; seenAt: string | null };
+
+/** One sentence for the status of the PC sender. */
+export function pcAgentText(agent: PcAgent | null | undefined, keySet: boolean): string {
+  if (!keySet) return "No PC key yet: press Create PC key";
+  if (!agent || !agent.online) return "PC sender offline: start it on the PC";
+  if (agent.state === "ready") return `PC sender online${agent.phone ? `, connected as +${agent.phone}` : ""}`;
+  if (agent.state === "qr") return "PC sender online: scan the QR code shown on the PC";
+  if (agent.state === "disconnected") return "PC sender online, WhatsApp disconnected: look at the page on the PC";
+  return "PC sender online: starting WhatsApp";
+}
 
 export type ProviderStatusRow = {
   provider: Provider;
@@ -73,10 +87,12 @@ export type ProviderStatusRow = {
   accountPhone: string;
   displayName: string;
   error: string;
-  mode: "cloud" | "bridge" | "manual";
+  mode: "cloud" | "bridge" | "manual" | "pc";
   throttleMs: number;
   maxBatch: number;
   webhooks: { meta: string; inbound: string };
+  pcKeySet?: boolean;
+  agent?: PcAgent;
 };
 
 export function messageChip(status: MessageStatus | "NONE") {
@@ -87,6 +103,10 @@ export function messageChip(status: MessageStatus | "NONE") {
       return "bg-red-100 text-red-800";
     case "READY":
       return "bg-blue-100 text-blue-800";
+    case "QUEUED":
+      return "bg-amber-100 text-amber-800";
+    case "SENDING":
+      return "bg-purple-100 text-purple-800";
     default:
       return "bg-gray-100 text-gray-600";
   }

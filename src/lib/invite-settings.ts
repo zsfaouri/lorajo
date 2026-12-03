@@ -3,9 +3,11 @@ import type { PrismaClient } from "@prisma/client";
 import { ApiError } from "@/lib/api-helpers";
 import { str } from "@/lib/invite-api";
 import { decryptSecret, encryptSecret, isEncryptionReady, secretHint } from "@/lib/invite-crypto";
+import { pcAgentInfo, type PcAgentInfo } from "@/lib/invite-pc";
 import { normalizePhone } from "@/lib/invite-phone";
 
-export const PROVIDERS = ["manual", "meta", "personal", "openwa"] as const;
+/** pc = "WhatsApp from this PC": the PC sender app pulls queued messages (see invite-pc.ts). */
+export const PROVIDERS = ["manual", "meta", "personal", "openwa", "pc"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 export const SECRET_NAMES = ["accessToken", "bridgeToken", "openwaApiKey", "verifyToken", "appSecret", "inboundSecret"] as const;
@@ -46,6 +48,9 @@ export type ResolvedSettings = {
   inboundSecret: string;
   /** Manual click-to-chat text gets a line with the guest's card link. */
   includeCardLinkInText: boolean;
+  /** PC sender: whether a PC key exists (the key itself is never stored) and the last heartbeat. */
+  pcKeySet: boolean;
+  agent: Omit<PcAgentInfo, "online"> & { seenAtMs: number | null };
   /** Secrets that exist in the database but could not be decrypted (key changed or data altered). */
   unreadable: SecretName[];
   /** Which secrets currently come from environment variables. */
@@ -81,6 +86,7 @@ export function resolveSettings(row: Row): ResolvedSettings {
     secrets[name] = value;
   }
   const provider = (PROVIDERS as readonly string[]).includes(asText(row?.provider)) ? (asText(row?.provider) as Provider) : "manual";
+  const agent = pcAgentInfo(row, 0);
   return {
     provider,
     graphVersion: asText(row?.graphVersion) || process.env.META_GRAPH_VERSION || "v23.0",
@@ -89,6 +95,8 @@ export function resolveSettings(row: Row): ResolvedSettings {
     bridgeUrl: asText(row?.bridgeUrl) || process.env.PERSONAL_WHATSAPP_API_URL || "",
     openwaApiUrl: asText(row?.openwaApiUrl) || process.env.OPENWA_API_URL || "",
     includeCardLinkInText: row?.includeCardLinkInText === true,
+    pcKeySet: /^[0-9a-f]{64}$/.test(asText(row?.agentKeyHash)),
+    agent: { state: agent.state, phone: agent.phone, name: agent.name, version: agent.version, seenAt: agent.seenAt, seenAtMs: agent.seenAt ? Date.parse(agent.seenAt) : null },
     ...secrets,
     unreadable,
     fromEnv,
@@ -103,6 +111,11 @@ export async function loadSettings(prisma: PrismaClient): Promise<ResolvedSettin
 /** All secret values currently known, for error redaction. */
 export function secretValues(s: ResolvedSettings): string[] {
   return SECRET_NAMES.map((n) => s[n]).filter((v) => v.length > 0);
+}
+
+/** Live view of the PC sender for the browser: online means a heartbeat in the last 30 seconds. */
+export function publicAgent(s: ResolvedSettings, now: number = Date.now()): PcAgentInfo {
+  return pcAgentInfo({ agentSeenAt: s.agent.seenAt, agentState: s.agent.state, agentPhone: s.agent.phone, agentName: s.agent.name, agentVersion: s.agent.version }, now);
 }
 
 /** What the browser may see: booleans and short masked hints, never a secret. */
@@ -121,6 +134,8 @@ export function publicSettings(s: ResolvedSettings) {
     bridgeUrl: s.bridgeUrl,
     openwaApiUrl: s.openwaApiUrl,
     includeCardLinkInText: s.includeCardLinkInText,
+    pcKeySet: s.pcKeySet,
+    agent: publicAgent(s),
     secrets,
     encryptionReady: isEncryptionReady(),
   };

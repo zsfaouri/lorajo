@@ -15,7 +15,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
     return prisma.invitee.findMany({
       where: { eventId },
       // The message body is not included here (it can be long); use render-message for a preview.
-      include: { message: { select: { id: true, status: true, provider: true, error: true, attempts: true, sentAt: true, recipientSnapshotAt: true } } },
+      include: { message: { select: { id: true, status: true, provider: true, error: true, attempts: true, sentAt: true, recipientSnapshotAt: true, queuedAt: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: 5000,
     });

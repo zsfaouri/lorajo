@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { getPrisma } from "@/lib/prisma";
 import { CardRenderError, renderInviteCard } from "@/lib/invite-card";
 import { cardSourceFor } from "@/lib/invite-card-data";
+import { authenticatePcAgent, bearerKey } from "@/lib/invite-pc";
 import { isWellFormedToken } from "@/lib/invite-token";
 import { rateLimit, requestIp } from "@/lib/rate-limit";
 
@@ -24,7 +25,11 @@ function notFound(status = 404, message = "Not found") {
  */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   const ip = requestIp(_req);
-  if (!rateLimit(`card:ip:${ip}`, 30, 10 * 60_000)) return notFound(429, "Too many requests. Please try again shortly.");
+  // The PC sender downloads one card per message, all from one address. A request that
+  // carries a plausible PC key gets its own, larger allowance; the key is checked below
+  // and a wrong key falls back to the normal limits.
+  const maybeAgent = bearerKey(_req) !== "";
+  if (maybeAgent ? !rateLimit(`card:agent:${ip}`, 600, 10 * 60_000) : !rateLimit(`card:ip:${ip}`, 30, 10 * 60_000)) return notFound(429, "Too many requests. Please try again shortly.");
 
   const { token } = await params;
   if (!isWellFormedToken(token)) return notFound();
@@ -32,6 +37,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
   if (!prisma) return notFound(503, "Service unavailable");
 
   try {
+    const agent = maybeAgent && (await authenticatePcAgent(prisma, _req)) !== null;
+    if (maybeAgent && !agent && !rateLimit(`card:ip:${ip}`, 30, 10 * 60_000)) return notFound(429, "Too many requests. Please try again shortly.");
     const invitee = await prisma.invitee.findUnique({
       where: { token },
       select: {
@@ -41,7 +48,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
       },
     });
     if (!invitee || invitee.event.status === "DRAFT") return notFound();
-    if (!rateLimit(`card:tok:${token}`, 20, 10 * 60_000)) return notFound(429, "Too many requests. Please try again shortly.");
+    if (!agent && !rateLimit(`card:tok:${token}`, 20, 10 * 60_000)) return notFound(429, "Too many requests. Please try again shortly.");
 
     const source = await cardSourceFor(prisma, invitee.language, invitee.event);
     const card = await renderInviteCard({ imageSource: source.imageSource, name: invitee.name, language: invitee.language, config: source.config, event: invitee.event, format: "jpeg" });

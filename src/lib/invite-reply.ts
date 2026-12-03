@@ -123,7 +123,7 @@ export type InboundOutcome = "updated" | "no_intent" | "invalid_phone" | "no_mat
  */
 export async function applyInboundReply(
   prisma: PrismaClient,
-  input: { phone: string; text: string; source: "meta" | "bridge" | "openwa" },
+  input: { phone: string; text: string; source: "meta" | "bridge" | "openwa" | "pc" },
 ): Promise<{ outcome: InboundOutcome; answer: "YES" | "NO" | "" }> {
   const answer = parseReply(input.text);
   if (!answer) return { outcome: "no_intent", answer };

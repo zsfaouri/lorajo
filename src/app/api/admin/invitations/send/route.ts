@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 
 import { ApiError, logAudit } from "@/lib/api-helpers";
 import { idParam, inviteAdmin, parseIdList, readJsonObject } from "@/lib/invite-api";
+import { queueMessages } from "@/lib/invite-pc";
 import { createSender } from "@/lib/invite-sender";
 import { MAX_BATCH_HARD, SEND_CONFIRM_PHRASE, prepareMessages, sendMessages } from "@/lib/invite-send";
 import { loadSettings, secretValues } from "@/lib/invite-settings";
@@ -17,6 +18,10 @@ export const maxDuration = 300;
  * provider. The client calls this in a loop with at most `maxBatch` ids (see
  * GET /status) until `remaining` is 0. SENT messages are skipped. One send per
  * event at a time.
+ *
+ * With the PC sender (provider "pc") nothing is sent from here: the prepared
+ * messages are put in the queue (QUEUED) and the PC picks them up. The answer
+ * then has `queued` and all the send counters at 0.
  */
 export async function POST(req: NextRequest) {
   return inviteAdmin(async ({ prisma, email }) => {
@@ -37,6 +42,12 @@ export async function POST(req: NextRequest) {
     }
 
     const settings = await loadSettings(prisma);
+    if (settings.provider === "pc") {
+      if (!settings.pcKeySet) throw new ApiError(400, "Create a PC key first (Connect WhatsApp), then start the PC sender.");
+      const queue = await queueMessages(prisma, eventId, messageIds);
+      await logAudit(prisma, { action: "QUEUE_MESSAGES", entity: "InviteMessage", metadata: { email, eventId, provider: "pc", requested: messageIds.length, queued: queue.queued, skipped: queue.skipped } });
+      return { sent: 0, failed: 0, skipped: queue.skipped, remaining: 0, remainingIds: [], results: [], queued: queue.queued };
+    }
     const summary = await sendMessages(prisma, eventId, messageIds, {
       sender: createSender(settings),
       provider: settings.provider,

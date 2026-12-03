@@ -1,0 +1,20 @@
+{
+  "name": "lora-whatsapp-sender",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sends LORA invitations from the WhatsApp on this PC. It asks the LORA website for queued messages; nothing connects to this PC.",
+  "type": "module",
+  "main": "sender.mjs",
+  "scripts": {
+    "start": "node sender.mjs",
+    "test": "node test/dry-run.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "qrcode": "^1.5.4",
+    "whatsapp-web.js": "^1.34.8"
+  }
+}

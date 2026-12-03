@@ -4,7 +4,7 @@ import { ApiError } from "@/lib/api-helpers";
 import { inviteAdmin, readJsonObject } from "@/lib/invite-api";
 import { createSender } from "@/lib/invite-sender";
 import { maxBatchFor } from "@/lib/invite-send";
-import { loadSettings } from "@/lib/invite-settings";
+import { loadSettings, publicAgent } from "@/lib/invite-settings";
 import { rateLimit } from "@/lib/rate-limit";
 import { siteUrl } from "@/lib/seo";
 
@@ -20,13 +20,16 @@ async function build(prisma: Parameters<typeof loadSettings>[0], action: "check"
     throttleMs: sender.throttleMs,
     maxBatch: maxBatchFor(settings.provider),
     webhooks: { meta: `${base}/api/whatsapp/webhook`, inbound: `${base}/api/whatsapp/inbound` },
+    // PC sender: whether a key exists and the live state from its heartbeats.
+    pcKeySet: settings.pcKeySet,
+    agent: publicAgent(settings),
   };
 }
 
 /** Live connection check for the selected provider (this is the "test connection" button). */
 export async function GET() {
   return inviteAdmin(async ({ prisma, email }) => {
-    if (!rateLimit(`invite:status:${email}`, 30, 60_000)) throw new ApiError(429, "Too many requests. Please wait a moment.");
+    if (!rateLimit(`invite:status:${email}`, 60, 60_000)) throw new ApiError(429, "Too many requests. Please wait a moment.");
     return build(prisma, "check");
   });
 }

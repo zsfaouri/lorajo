@@ -62,6 +62,9 @@ export async function POST(req: NextRequest) {
     if (settings.provider === "manual") {
       return { provider: "manual", sent: false, waUrl: prepareManual(phone, message).url, message };
     }
+    if (settings.provider === "pc") {
+      throw new ApiError(400, "The test message is not available with the PC sender. Add yourself as a guest of an event and send from there.");
+    }
     const sender = createSender(settings);
     if (!sender.isConfigured()) throw new ApiError(400, "WhatsApp is not connected yet. Save the provider settings first.");
 

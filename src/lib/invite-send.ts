@@ -26,6 +26,8 @@ export function sendBudgetMs(): number {
 /** Largest number of messages the client may submit in one call for this provider. */
 export function maxBatchFor(provider: Provider, budgetMs = sendBudgetMs()): number {
   if (provider === "manual") return 0;
+  // The PC sender only queues here (one UPDATE), the PC sends at its own pace.
+  if (provider === "pc") return MAX_BATCH_HARD;
   return Math.max(1, Math.min(MAX_BATCH_HARD, Math.floor(budgetMs / (THROTTLE_MS[provider] + RATE_AVG_MS))));
 }
 
@@ -141,6 +143,7 @@ export async function sendMessages(prisma: PrismaClient, eventId: string, messag
   if (deps.provider === "manual" || sender.id === "manual") {
     throw new ApiError(400, "The provider is set to manual. Choose Meta, Personal or OpenWA in the settings to send automatically.");
   }
+  if (deps.provider === "pc" || sender.id === "pc") throw new ApiError(400, "With the PC sender, messages are queued and sent from the PC.");
   if (!sender.isConfigured()) throw new ApiError(400, "The WhatsApp provider is not configured");
   const cap = maxBatchFor(deps.provider, budget);
   if (messageIds.length > cap) throw new ApiError(400, `At most ${cap} messages can be sent per request. Send in smaller batches.`);

@@ -29,17 +29,17 @@ export async function GET() {
     };
     const tablesOk = Object.values(tables).every(Boolean);
 
-    let messages = { ready: 0, sent: 0, failed: 0 };
+    let messages = { ready: 0, sent: 0, failed: 0, queued: 0, sending: 0 };
     let lastInboundAt: string | null = null;
     let settings = null;
     if (tablesOk) {
       const groups = await prisma.inviteMessage.groupBy({ by: ["status"], _count: { _all: true } });
-      for (const g of groups) messages[g.status.toLowerCase() as "ready" | "sent" | "failed"] = g._count._all;
+      for (const g of groups) messages[g.status.toLowerCase() as keyof typeof messages] = g._count._all;
       const last = await prisma.auditLog.findFirst({ where: { action: "WHATSAPP_RSVP" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
       lastInboundAt = last ? last.createdAt.toISOString() : null;
       settings = await loadSettings(prisma);
     } else {
-      messages = { ready: 0, sent: 0, failed: 0 };
+      messages = { ready: 0, sent: 0, failed: 0, queued: 0, sending: 0 };
     }
 
     return {
@@ -59,6 +59,7 @@ export async function GET() {
         inboundSecretSet: Boolean(settings?.inboundSecret),
         lastInboundAt,
       },
+      pcKeySet: settings?.pcKeySet ?? false,
       messages,
     };
   });

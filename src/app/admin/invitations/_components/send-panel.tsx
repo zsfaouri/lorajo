@@ -8,7 +8,7 @@ import { api, dangerBtn, inputClass, primaryBtn, secondaryBtn, smallBtn, type In
 
 const PHRASE = "SEND SELECTED";
 
-type SendSummary = { sent: number; failed: number; skipped: number; remaining: number; remainingIds: string[] };
+type SendSummary = { sent: number; failed: number; skipped: number; remaining: number; remainingIds: string[]; queued?: number };
 type RenderResult = { message: string; waUrl: string | null; hasPhone: boolean };
 
 /**
@@ -21,6 +21,11 @@ type RenderResult = { message: string; waUrl: string | null; hasPhone: boolean }
  *     download the card, open WhatsApp with the text, "Mark as sent and next".
  * The server enforces the phrase, the throttle, the batch size and the
  * one-send-per-event lock.
+ *
+ * With the PC sender (provider "pc") the same button and the same confirmation
+ * only QUEUE the messages: the app on the PC picks them up and sends them. The
+ * rows then show QUEUED, SENDING, SENT or FAILED and a progress line follows
+ * the live refresh of the page.
  */
 export function SendBar({
   eventId,
@@ -58,6 +63,14 @@ export function SendBar({
   const [qBusy, setQBusy] = useState(false);
 
   const manual = status?.provider === "manual";
+  const pc = status?.provider === "pc";
+  // PC sender progress, from the rows the page refreshes: everything that was put in the queue and not cancelled.
+  const pcBatch = invitees.filter((i) => i.message?.queuedAt);
+  const pcSent = pcBatch.filter((i) => i.message?.status === "SENT").length;
+  const pcFailed = pcBatch.filter((i) => i.message?.status === "FAILED").length;
+  const pcQueued = invitees.filter((i) => i.message?.status === "QUEUED").length;
+  const pcSending = invitees.filter((i) => i.message?.status === "SENDING").length;
+  const pcOnline = status?.agent?.online === true;
   const withPhone = selected.filter((id) => invitees.find((i) => i.id === id)?.phone);
 
   async function open(next: "send" | "retry") {
@@ -85,11 +98,24 @@ export function SendBar({
     let sent = 0;
     let failed = 0;
     let skipped = 0;
-    setProgress({ done: 0, total: ids.length });
+    setProgress(pc ? null : { done: 0, total: ids.length });
     try {
       // Step 1: every selected guest gets a fresh READY message from the active template.
       await prepare(ids);
       onChange();
+      if (pc) {
+        // PC sender: nothing is sent from here. The messages go in the queue and the PC picks them up.
+        let queued = 0;
+        let left = 0;
+        for (let i = 0; i < ids.length; i += status.maxBatch) {
+          const r = await api<SendSummary>("/api/admin/invitations/send", { method: "POST", body: JSON.stringify({ eventId, inviteeIds: ids.slice(i, i + status.maxBatch), confirm: phrase }) });
+          queued += r.queued ?? 0;
+          left += r.skipped;
+        }
+        setResult(`Queued ${queued} message(s) for the PC sender.${left ? ` ${left} left as they are (already sent or already in the queue).` : ""} ${pcOnline ? "The PC is sending them now, one every few seconds." : "The PC sender is offline: they wait until you start it on the PC."}`);
+        onDone();
+        return;
+      }
       outer: for (let i = 0; i < ids.length; i += status.maxBatch) {
         const chunk = ids.slice(i, i + status.maxBatch);
         let body: Record<string, unknown> = { eventId, inviteeIds: chunk, confirm: phrase };
@@ -122,12 +148,26 @@ export function SendBar({
     setResult(null);
     try {
       const r = await api<SendSummary & { remainingFailed: number }>("/api/admin/invitations/retry-failed", { method: "POST", body: JSON.stringify({ eventId, confirm: phrase }) });
-      setResult(`Retried: sent ${r.sent}, failed again ${r.failed}.${r.remainingFailed > 0 ? ` ${r.remainingFailed} more failed messages remain: run Retry again.` : ""}`);
+      if (pc) setResult(`Queued ${r.queued ?? 0} failed message(s) again for the PC sender.`);
+      else setResult(`Retried: sent ${r.sent}, failed again ${r.failed}.${r.remainingFailed > 0 ? ` ${r.remainingFailed} more failed messages remain: run Retry again.` : ""}`);
     } catch (err) {
       setResult(`Stopped: ${err instanceof Error ? err.message : "retry failed"}`);
     } finally {
       setRunning(false);
       setPhrase("");
+      onChange();
+    }
+  }
+
+  async function cancelQueue() {
+    setRunning(true);
+    try {
+      const r = await api<{ cancelled: number }>("/api/admin/invitations/cancel-queue", { method: "POST", body: JSON.stringify({ eventId }) });
+      notify(`${r.cancelled} message(s) taken out of the queue.${pcSending ? " A message the PC already picked up is still sent." : ""}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not cancel the queue");
+    } finally {
+      setRunning(false);
       onChange();
     }
   }
@@ -206,17 +246,33 @@ export function SendBar({
           className={`${dangerBtn} text-base px-5 py-2.5`}
           title={noPhone ? `${noPhone} selected guest(s) have no phone number and are skipped` : undefined}
         >
-          Send to {withPhone.length} selected via WhatsApp
+          {pc ? `Queue ${withPhone.length} selected for the PC sender` : `Send to ${withPhone.length} selected via WhatsApp`}
         </button>
         <button type="button" disabled={failedCount === 0 || running} onClick={() => open("retry")} className={secondaryBtn}>
           Retry failed ({failedCount})
         </button>
+        {pc && pcQueued > 0 && (
+          <button type="button" disabled={running} onClick={cancelQueue} className={secondaryBtn} title="Takes the waiting messages out of the queue. Nothing is deleted.">
+            Cancel queue ({pcQueued})
+          </button>
+        )}
         <span className="flex-1" />
         <ProviderPill status={status} />
         <button type="button" onClick={() => void onCheckStatus()} className="text-blue-600 hover:underline text-xs">Check</button>
         <Link href="/admin/invitations/settings" className="text-blue-600 hover:underline text-xs">Connect WhatsApp</Link>
       </div>
       {!eventOpen && <p className="text-xs text-red-700 mt-1">Set the event to Open before sending (Edit event). Guests cannot answer a draft or closed event.</p>}
+      {pc && pcBatch.length > 0 && (
+        <div className="mt-2" aria-live="polite">
+          <div className="h-2 bg-gray-200 rounded overflow-hidden">
+            <div className="h-2 bg-green-600 transition-all" style={{ width: `${Math.round(((pcSent + pcFailed) / pcBatch.length) * 100)}%` }} />
+          </div>
+          <p className={`text-sm mt-1 ${pcOnline || pcQueued + pcSending === 0 ? "text-gray-800" : "text-red-700"}`}>
+            Sent {pcSent} of {pcBatch.length}, {pcFailed} failed, {pcOnline ? "PC sender online" : "PC sender offline"}
+            {pcQueued + pcSending > 0 ? (pcOnline ? `. ${pcQueued + pcSending} waiting.` : `. ${pcQueued + pcSending} waiting: start the PC sender on the PC.`) : ". Nothing is waiting."}
+          </p>
+        </div>
+      )}
 
       {(mode === "send" || mode === "retry") && (
         <div className="mt-3 border border-amber-200 bg-amber-50 rounded p-3 text-sm">
@@ -224,20 +280,26 @@ export function SendBar({
           {status && !status.configured && !manual && <p className="text-red-700 mb-2">WhatsApp is not connected: {status.error || "missing settings"}. <Link href="/admin/invitations/settings" className="underline">Connect WhatsApp</Link>.</p>}
           {status?.error && status.configured && !manual && <p className="text-amber-800 mb-2">Provider note: {status.error}</p>}
           <p className="text-gray-800 mb-2">
-            {mode === "send" ? (
+            {pc ? (
+              mode === "send" ? (
+                <>This prepares {count} message(s) from the active template and puts them in the queue. The <strong>PC sender</strong> then sends <strong>real WhatsApp messages</strong> from the WhatsApp on the PC: each guest&apos;s own card as the image, the text as its caption, one every 3 to 5 seconds. The PC must stay on. You can close this page.{!pcOnline && <strong className="text-red-700"> The PC sender is offline right now: the messages wait until you start it.</strong>}</>
+              ) : (
+                <>This puts the <strong>{count}</strong> failed message(s) back in the queue for the PC sender.</>
+              )
+            ) : mode === "send" ? (
               <>Step 1 prepares {count} message(s) from the active template with each guest&apos;s name and links. Step 2 sends <strong>real WhatsApp messages</strong> through <strong>{status?.provider ?? "the provider"}</strong>: each guest&apos;s own card as the image, the text as its caption.</>
             ) : (
               <>This sends again the <strong>{count}</strong> message(s) that failed, through <strong>{status?.provider ?? "the provider"}</strong>.</>
             )}
-            {status && status.maxBatch > 0 && ` Messages go out ${status.throttleMs >= 1000 ? `one every ${status.throttleMs / 1000} seconds` : "with a short pause"}; about ${seconds < 90 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}. Keep this page open.`}
+            {status && status.maxBatch > 0 && !pc && ` Messages go out ${status.throttleMs >= 1000 ? `one every ${status.throttleMs / 1000} seconds` : "with a short pause"}; about ${seconds < 90 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}. Keep this page open.`}
             {" "}It cannot be undone. Type <code className="font-mono">{PHRASE}</code> to confirm.
           </p>
           <div className="flex flex-wrap gap-2 items-center">
             <input className={`${inputClass} w-48`} placeholder={PHRASE} value={phrase} onChange={(e) => setPhrase(e.target.value)} disabled={running} />
             <button type="button" disabled={!canConfirm} onClick={mode === "send" ? runSend : runRetry} className={primaryBtn}>
-              {running ? "Sending..." : mode === "send" ? "Confirm and send" : "Confirm and retry"}
+              {running ? (pc ? "Queueing..." : "Sending...") : pc ? "Confirm and queue" : mode === "send" ? "Confirm and send" : "Confirm and retry"}
             </button>
-            {running && mode === "send" && <button type="button" onClick={() => (cancel.current = true)} className={secondaryBtn}>Stop after this batch</button>}
+            {running && mode === "send" && !pc && <button type="button" onClick={() => (cancel.current = true)} className={secondaryBtn}>Stop after this batch</button>}
             {!running && <button type="button" onClick={() => { setMode(null); setProgress(null); }} className={secondaryBtn}>Close</button>}
           </div>
           {progress && (

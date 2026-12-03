@@ -46,13 +46,14 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
   const [activeList, setActiveList] = useState<ResponseList>("YES");
   // WhatsApp connection, shown in the header pill and used by the send bar.
   const [whatsapp, setWhatsapp] = useState<ProviderStatusRow | null>(null);
-  const checkWhatsApp = useCallback(async () => {
+  const checkWhatsApp = useCallback(async (quiet = false) => {
     try {
       setWhatsapp(await api<ProviderStatusRow>("/api/admin/invitations/status"));
     } catch (err) {
-      setToast(err instanceof Error ? err.message : "Could not check the WhatsApp connection");
+      if (!quiet) setToast(err instanceof Error ? err.message : "Could not check the WhatsApp connection");
     }
   }, []);
+  const checkWhatsAppNow = useCallback(() => checkWhatsApp(false), [checkWhatsApp]);
 
   function showList(list: ResponseList) {
     setRsvpFilter(list);
@@ -84,13 +85,19 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
     void checkWhatsApp();
   }, [load, checkWhatsApp]);
 
-  // Live results: refresh every 10 seconds while the tab is visible.
+  // Live results: refresh every 10 seconds while the tab is visible, every 4 seconds while the
+  // PC sender has messages waiting or in hand. With the PC sender its online state is refreshed too.
+  const queueActive = invitees.some((i) => i.message?.status === "QUEUED" || i.message?.status === "SENDING");
+  const pcProvider = whatsapp?.provider === "pc";
+  const refreshMs = queueActive ? 4_000 : 10_000;
   useEffect(() => {
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") load();
-    }, 10_000);
+      if (document.visibilityState !== "visible") return;
+      load();
+      if (pcProvider) void checkWhatsApp(true);
+    }, refreshMs);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, checkWhatsApp, pcProvider, refreshMs]);
 
   async function deleteEvent() {
     if (!event) return;
@@ -121,7 +128,7 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
         <Link href="/admin/invitations" className="text-sm text-blue-600 hover:underline">Back to invitations</Link>
         <span className="text-xs text-gray-500" aria-live="off">
           <span className="inline-block w-2 h-2 rounded-full bg-green-500 mr-1 align-middle" />
-          Live, refreshes every 10 s{updatedAt ? `. Updated ${updatedAt.toLocaleTimeString()}` : ""}
+          Live, refreshes every {refreshMs / 1000} s{updatedAt ? `. Updated ${updatedAt.toLocaleTimeString()}` : ""}
         </span>
       </div>
       <EventHeader key={`${event.id}-${event.title}-${event.status}-${event.startsAt}-${event.cardImage}`} event={event} whatsapp={whatsapp} onChange={load} notify={setToast} />
@@ -134,8 +141,9 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
         <StatCard label="Pending" value={s.pending} active={activeList === "PENDING" && rsvpFilter === "PENDING"} onClick={() => showList("PENDING")} hint="Show who has not answered yet" />
         <StatCard label="Guests attending" value={s.guestsAttending} onClick={() => showList("YES")} hint="Show the attending list" />
       </div>
-      <div className="grid grid-cols-3 gap-3" aria-label="Message status">
+      <div className={`grid gap-3 ${pcProvider || queueActive ? "grid-cols-2 md:grid-cols-4" : "grid-cols-3"}`} aria-label="Message status">
         <StatCard label="Messages ready" value={invitees.filter((i) => i.message?.status === "READY").length} />
+        {(pcProvider || queueActive) && <StatCard label="In the queue" value={invitees.filter((i) => i.message?.status === "QUEUED" || i.message?.status === "SENDING").length} />}
         <StatCard label="Messages sent" value={invitees.filter((i) => i.message?.status === "SENT").length} />
         <StatCard label="Messages failed" value={invitees.filter((i) => i.message?.status === "FAILED").length} />
       </div>
@@ -144,7 +152,7 @@ export default function InvitationEventPage({ params }: { params: Promise<{ id: 
 
       <MessagePanel event={event} templates={templates} invitees={invitees} onChange={load} notify={setToast} />
 
-      <InviteeTable event={event} invitees={invitees} whatsapp={whatsapp} onCheckWhatsApp={checkWhatsApp} rsvpFilter={rsvpFilter} onRsvpFilterChange={setRsvpFilter} onChange={load} notify={setToast} />
+      <InviteeTable event={event} invitees={invitees} whatsapp={whatsapp} onCheckWhatsApp={checkWhatsAppNow} rsvpFilter={rsvpFilter} onRsvpFilterChange={setRsvpFilter} onChange={load} notify={setToast} />
       <ImportPanel eventId={id} onDone={load} notify={setToast} />
 
       <details className="bg-white rounded-lg shadow">

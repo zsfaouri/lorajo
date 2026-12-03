@@ -1,8 +1,8 @@
 "use client";
 
-import type { ProviderStatusRow } from "./shared";
+import { pcAgentText, type ProviderStatusRow } from "./shared";
 
-const LABEL: Record<string, string> = { manual: "Manual (click-to-chat)", meta: "Meta Cloud API", personal: "Personal number (bridge)", openwa: "OpenWA" };
+const LABEL: Record<string, string> = { manual: "Manual (click-to-chat)", meta: "Meta Cloud API", personal: "Personal number (bridge)", openwa: "OpenWA", pc: "PC sender" };
 
 export function pillClass(status: Pick<ProviderStatusRow, "state" | "error" | "configured"> | null) {
   if (!status) return "bg-gray-100 text-gray-700";
@@ -26,6 +26,15 @@ export function WhatsAppPill({ status }: { status: ProviderStatusRow | null }) {
   if (!status) return <span className="px-3 py-1.5 rounded-full text-sm bg-gray-100 text-gray-600">WhatsApp: checking...</span>;
   const connected = status.state === "ready";
   const manual = status.provider === "manual";
+  if (status.provider === "pc") {
+    const online = status.agent?.online === true;
+    return (
+      <span className={`px-3 py-1.5 rounded-full text-sm font-medium ${connected ? "bg-green-100 text-green-800" : online ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`} title={status.error || undefined}>
+        <span className={`inline-block w-2 h-2 rounded-full mr-2 align-middle ${connected ? "bg-green-600" : "bg-gray-400"}`} />
+        WhatsApp: {connected ? `PC sender online${status.accountPhone ? ` as +${status.accountPhone.replace(/^\+/, "")}` : ""}` : pcAgentText(status.agent, status.pcKeySet !== false)}
+      </span>
+    );
+  }
   const text = connected
     ? `WhatsApp: Connected${status.accountPhone ? ` as +${status.accountPhone.replace(/^\+/, "")}` : ` (${LABEL[status.provider] ?? status.provider})`}`
     : manual

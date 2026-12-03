@@ -30,7 +30,7 @@ export function InviteeTable({
 }) {
   const [search, setSearch] = useState("");
   const [langFilter, setLangFilter] = useState<"ALL" | Language>("ALL");
-  const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT" | "FAILED" | "READY">("ALL");
+  const [sentFilter, setSentFilter] = useState<"ALL" | "SENT" | "NOT_SENT" | "FAILED" | "READY" | "QUEUED">("ALL");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -50,6 +50,7 @@ export function InviteeTable({
       if (sentFilter === "NOT_SENT" && i.sentAt) return false;
       if (sentFilter === "FAILED" && i.message?.status !== "FAILED") return false;
       if (sentFilter === "READY" && i.message?.status !== "READY") return false;
+      if (sentFilter === "QUEUED" && i.message?.status !== "QUEUED" && i.message?.status !== "SENDING") return false;
       if (q && !`${i.name} ${i.phone ?? ""} ${i.email ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -234,6 +235,7 @@ export function InviteeTable({
           <option value="ALL">Sent and not sent</option>
           <option value="NOT_SENT">Not sent</option>
           <option value="READY">Ready</option>
+          <option value="QUEUED">In the queue</option>
           <option value="SENT">Sent</option>
           <option value="FAILED">Send failed</option>
         </select>
@@ -286,6 +288,10 @@ export function InviteeTable({
                         const status = m?.status ?? (i.sentAt ? "SENT" : "NONE");
                         const tip = m?.error
                           ? m.error
+                          : status === "QUEUED"
+                            ? "Waiting for the PC sender"
+                            : status === "SENDING"
+                              ? "The PC sender is sending this one now"
                           : i.sentAt
                             ? `Sent ${new Date(i.sentAt).toLocaleString()}${i.sentVia ? ` (${i.sentVia.toLowerCase()})` : ""}`
                             : m

@@ -5,16 +5,19 @@
  *  - meta:     official WhatsApp Cloud API (recommended).
  *  - personal: a personal number through the optional bridge in /bridge (QR login).
  *  - openwa:   an OpenWA server.
+ *  - pc:       the PC sender app. This site never calls it: messages are queued
+ *              and the app pulls them (see invite-pc.ts), so send() is not used.
  *
  * Hardening: every network call has an AbortController timeout, secrets are
  * only ever placed in request headers, and every error that leaves this module
  * is redacted (see invite-redact.ts). Error text never contains a token.
  */
 import { safeProviderError } from "@/lib/invite-redact";
-import { secretValues, type Provider, type ResolvedSettings } from "@/lib/invite-settings";
+import { publicAgent, secretValues, type Provider, type ResolvedSettings } from "@/lib/invite-settings";
 import { buildWhatsAppUrl } from "@/lib/invite-template";
 
-export const THROTTLE_MS: Record<Provider, number> = { manual: 0, meta: 200, personal: 3000, openwa: 3000 };
+/** pc: the PC sender waits 3 to 5 seconds between messages by itself; 4000 is its average, used for time estimates. */
+export const THROTTLE_MS: Record<Provider, number> = { manual: 0, meta: 200, personal: 3000, openwa: 3000, pc: 4000 };
 
 const SEND_TIMEOUT_MS = 15_000;
 const UPLOAD_TIMEOUT_MS = 30_000;
@@ -41,7 +44,7 @@ export type ProviderStatus = {
   accountPhone: string;
   displayName: string;
   error: string;
-  mode: "cloud" | "bridge" | "manual";
+  mode: "cloud" | "bridge" | "manual" | "pc";
 };
 
 export interface InviteSender {
@@ -310,8 +313,41 @@ function openwaSender(s: ResolvedSettings, fetchImpl: Fetch): InviteSender {
   };
 }
 
+/* ----------------------------- pc sender ----------------------------- */
+
+const PC_STATE_NOTE: Record<string, string> = {
+  starting: "The PC sender is starting. Wait a moment.",
+  qr: "The PC sender is waiting for the QR code to be scanned on the PC.",
+  disconnected: "WhatsApp is disconnected on the PC. Look at the page the PC sender opened.",
+};
+
+/** Status only: the state comes from the PC sender's own heartbeats, nothing is called. */
+function pcSender(s: ResolvedSettings): InviteSender {
+  return {
+    id: "pc",
+    throttleMs: THROTTLE_MS.pc,
+    isConfigured: () => s.pcKeySet,
+    async send() {
+      throw new SendError("With the PC sender, messages are queued and sent from the PC. Open an event and use Send there.");
+    },
+    async status() {
+      const base: ProviderStatus = { provider: "pc", configured: s.pcKeySet, state: "missing-config", qrDataUrl: "", accountPhone: "", displayName: "", error: "Create a PC key first", mode: "pc" };
+      if (!s.pcKeySet) return base;
+      const agent = publicAgent(s);
+      if (!agent.online) return { ...base, state: "offline", error: "The PC sender is offline. Start it on the PC." };
+      const state = agent.state || "starting";
+      return { ...base, state, accountPhone: state === "ready" ? agent.phone : "", displayName: state === "ready" ? agent.name : "", error: PC_STATE_NOTE[state] ?? "" };
+    },
+    async start() {
+      return this.status();
+    },
+  };
+}
+
 export function createSender(settings: ResolvedSettings, fetchImpl: Fetch = fetch): InviteSender {
   switch (settings.provider) {
+    case "pc":
+      return pcSender(settings);
     case "meta":
       return metaSender(settings, fetchImpl);
     case "personal":

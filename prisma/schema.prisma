@@ -53,6 +53,10 @@ enum InviteMessageStatus {
   READY
   SENT
   FAILED
+  /// Waiting for a PC sender to pick it up (provider 'pc').
+  QUEUED
+  /// Claimed by a PC sender until leaseUntil.
+  SENDING
 }
 
 model AdminUser {
@@ -457,7 +461,8 @@ model InviteTemplate {
 }
 
 /// One current outgoing message per guest. Status is READY until the provider
-/// accepts it (SENT) or rejects it (FAILED, with a redacted error).
+/// accepts it (SENT) or rejects it (FAILED, with a redacted error). With the PC
+/// sender it goes READY, QUEUED, SENDING, then SENT or FAILED.
 model InviteMessage {
   id                  String              @id @default(cuid())
   eventId             String
@@ -476,10 +481,14 @@ model InviteMessage {
   recipientName       String              @default("")
   recipientPhone      String              @default("")
   recipientSnapshotAt DateTime?
+  /// PC sender queue: when the message was queued, and until when the PC that claimed it may keep it.
+  queuedAt            DateTime?
+  leaseUntil          DateTime?
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 
   @@index([eventId, status])
+  @@index([status, queuedAt])
 }
 
 /// Single row (id = 'main'). Secret columns hold AES-256-GCM ciphertext
@@ -500,5 +509,13 @@ model InviteSettings {
   inboundSecretEnc String   @default("")
   /// Manual click-to-chat text gets a line with the guest's personalised card link.
   includeCardLinkInText Boolean @default(false)
+  /// PC sender: SHA-256 (hex) of the PC key. The key itself is never stored.
+  agentKeyHash     String   @default("")
+  /// Last heartbeat of the PC sender (no secret in these).
+  agentSeenAt      DateTime?
+  agentState       String   @default("")
+  agentPhone       String   @default("")
+  agentName        String   @default("")
+  agentVersion     String   @default("")
   updatedAt        DateTime @updatedAt
 }

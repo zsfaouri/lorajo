@@ -58,6 +58,8 @@ describe("every admin invitations route requires a session", () => {
     ["@/app/api/admin/invitations/health/route", ["GET"]],
     ["@/app/api/admin/invitations/sheets/detect/route", ["POST"]],
     ["@/app/api/admin/invitations/test-send/route", ["POST"]],
+    ["@/app/api/admin/invitations/pc-key/route", ["POST"]],
+    ["@/app/api/admin/invitations/cancel-queue/route", ["POST"]],
   ];
   for (const [path, methods] of routes) {
     it(`${path.replace("@/app/api/admin/invitations/", "")}: ${methods.join(", ")} give 401 without a session and touch nothing`, async () => {

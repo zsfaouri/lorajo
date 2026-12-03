@@ -46,6 +46,8 @@ public/lora/uploads/
 /founding members/
 /صور موقع اللويبدة-20250222T110311Z-001/
 *.zip
+# the PC sender download is built from pc-sender/ (pnpm pc-sender:zip) and is part of the site
+!/public/downloads/lora-whatsapp-sender.zip
 *.crdownload
 *.log
 

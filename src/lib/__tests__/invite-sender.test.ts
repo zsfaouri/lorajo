@@ -17,7 +17,7 @@ function reply(body: unknown, status = 200) {
 
 describe("throttle configuration", () => {
   it("3 s for personal and openwa, 200 ms for meta, none for manual", () => {
-    expect(THROTTLE_MS).toEqual({ manual: 0, meta: 200, personal: 3000, openwa: 3000 });
+    expect(THROTTLE_MS).toEqual({ manual: 0, meta: 200, personal: 3000, openwa: 3000, pc: 4000 });
     expect(createSender(meta()).throttleMs).toBe(200);
     expect(createSender(settings({ provider: "personal" })).throttleMs).toBe(3000);
     expect(createSender(settings({ provider: "openwa" })).throttleMs).toBe(3000);

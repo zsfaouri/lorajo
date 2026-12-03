@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 
 import { ApiError, logAudit } from "@/lib/api-helpers";
 import { idParam, inviteAdmin, readJsonObject } from "@/lib/invite-api";
+import { requeueFailed } from "@/lib/invite-pc";
 import { createSender } from "@/lib/invite-sender";
 import { SEND_CONFIRM_PHRASE, failedMessageIds, maxBatchFor, sendMessages } from "@/lib/invite-send";
 import { loadSettings, secretValues } from "@/lib/invite-settings";
@@ -25,6 +26,13 @@ export async function POST(req: NextRequest) {
     const eventId = idParam(typeof body.eventId === "string" ? body.eventId : "");
 
     const settings = await loadSettings(prisma);
+    if (settings.provider === "pc") {
+      // PC sender: the failed messages go back in the queue, the PC sends them.
+      if (!settings.pcKeySet) throw new ApiError(400, "Create a PC key first (Connect WhatsApp), then start the PC sender.");
+      const { queued } = await requeueFailed(prisma, eventId);
+      await logAudit(prisma, { action: "RETRY_FAILED", entity: "InviteMessage", metadata: { email, eventId, provider: "pc", queued } });
+      return { sent: 0, failed: 0, skipped: 0, remaining: 0, remainingIds: [], results: [], totalFailed: queued, remainingFailed: 0, queued };
+    }
     const batch = maxBatchFor(settings.provider);
     if (batch === 0) throw new ApiError(400, "The provider is set to manual. Choose Meta, Personal or OpenWA in the settings.");
     const { ids, total } = await failedMessageIds(prisma, eventId, batch);
