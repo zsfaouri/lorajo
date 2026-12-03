@@ -1,6 +1,6 @@
 {
   "name": "lora-whatsapp-sender",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Sends LORA invitations from the WhatsApp on this PC. It asks the LORA website for queued messages; nothing connects to this PC.",
   "type": "module",

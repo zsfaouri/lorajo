@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import QRCode from "qrcode";
 
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE = process.env.LORA_FAKE_WA === "1"; // test mode: no browser, no WhatsApp
 const PORT = 4310;
@@ -384,8 +384,11 @@ async function sendOne(message) {
     await report(id, false, { error });
   };
   if (!/^\d{6,20}$/.test(phone) || !text) return fail("The message has no valid phone number or no text");
-  if (!wa || state.wa !== "ready") return fail("WhatsApp is not connected on the PC");
+  // Not connected right now (for example the page is reopening): leave the message alone,
+  // the website gives it out again after two minutes.
+  if (!wa || state.wa !== "ready") return;
 
+  let sendStarted = false;
   try {
     const numberId = await withTimeout(wa.client.getNumberId(phone), SEND_TIMEOUT_MS, "WhatsApp did not answer in time");
     if (!numberId) return fail("This number is not on WhatsApp");
@@ -402,6 +405,7 @@ async function sendOne(message) {
     }
 
     let result;
+    sendStarted = true;
     if (media && text.length <= MAX_CAPTION) {
       result = await withTimeout(wa.client.sendMessage(chatId, media, { caption: text }), SEND_TIMEOUT_MS, "WhatsApp did not send in time");
     } else {
@@ -414,7 +418,39 @@ async function sendOne(message) {
     await report(id, true, { providerMessageId: String(result?.id?._serialized ?? "").slice(0, 200) });
   } catch (err) {
     if (err instanceof KeyRejected) throw err;
+    if (pageBroken(err)) {
+      // The hidden WhatsApp page reloaded or closed (this happens after the PC sits idle).
+      // Open it again. If nothing was handed to WhatsApp yet, do not report a failure:
+      // the website gives the message out again after two minutes.
+      log("The WhatsApp page had gone to sleep. Opening it again...");
+      state.wa = "starting";
+      scheduleRestart(1_000);
+      if (!sendStarted) return;
+    }
     await fail(safeError(err, "WhatsApp could not send the message"));
+  }
+}
+
+/** Errors that mean the hidden browser page is gone or was reloaded, not that the message is bad. */
+function pageBroken(err) {
+  const text = String(err?.message ?? err ?? "");
+  return /detached Frame|Execution context was destroyed|Session closed|Target closed|Protocol error|Navigating frame was detached|Cannot find context/i.test(text);
+}
+
+/** Every minute while idle: make sure the hidden WhatsApp page still answers, reopen it if not. */
+async function keepAwake() {
+  while (!state.stopped) {
+    await sleep(60_000);
+    if (state.wa !== "ready" || !wa || FAKE) continue;
+    try {
+      await withTimeout(wa.client.getState(), 20_000, "Session closed");
+    } catch (err) {
+      if (state.wa === "ready" && pageBroken(err)) {
+        log("The WhatsApp page had gone to sleep. Opening it again...");
+        state.wa = "starting";
+        scheduleRestart(1_000);
+      }
+    }
   }
 }
 
@@ -630,6 +666,7 @@ async function main() {
   void startWhatsApp();
   void heartbeatLoop();
   void pullLoop();
+  void keepAwake();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
